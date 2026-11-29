@@ -3,7 +3,7 @@
 namespace BrewStop.Models;
 
 public enum OrderStatus { Placed, Preparing, Ready, Claimed, Cancelled }
-public enum PaymentMethod { Cash, GCash }
+public enum PaymentMethod { Cash, GCash, Maya }
 public enum PaymentStatus { Unpaid, Paid, Refunded }
 
 public class Order

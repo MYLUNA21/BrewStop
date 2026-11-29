@@ -207,6 +207,10 @@ public class CheckoutController(
         cart.Clear();
 
         log.LogInformation("Order {OrderId} placed by {UserId}, total {Total}", order.Id, userId, order.Total);
+
+        if (order.PaymentMethod != PaymentMethod.Cash)
+            return RedirectToAction("Start", "Pay", new { id = order.Id });
+
         return RedirectToAction("Confirmation", "Order", new { id = order.Id });
     }
 

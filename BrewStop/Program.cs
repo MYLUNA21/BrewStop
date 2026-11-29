@@ -178,6 +178,11 @@ builder.Services.AddScoped<ICustomerNotifier, CustomerNotifier>();
 builder.Services.AddMemoryCache();
 builder.Services.Configure<CaptchaOptions>(builder.Configuration.GetSection("Captcha"));
 builder.Services.AddScoped<ICaptchaService, CaptchaService>();
+builder.Services.Configure<MayaOptions>(builder.Configuration.GetSection("Maya"));
+builder.Services.AddHttpClient<IMayaService, MayaCheckoutService>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(20);
+});
 
 builder.Services.AddSignalR();
 

@@ -2,67 +2,114 @@
 @{
     Layout = "_Layout";
     ViewData["Title"] = "Delete Account";
-    const string label = "mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500";
-    const string field = "w-full border-0 border-b border-gray-300 bg-transparent px-0 py-2.5 text-sm text-[#1e3932] placeholder:text-gray-400 focus:border-[#d62b1f] focus:outline-none focus:ring-0";
+    const string label = "mb-1.5 block text-sm font-semibold text-[#1E3932]";
+    const string field = "block w-full rounded-lg border border-solid border-[#7C847E] bg-[#FCFBF8] px-3.5 py-2.5 text-sm text-[#1E3932] shadow-sm placeholder:text-[#6B726D] transition focus:border-[#E53935] focus:outline-none focus:ring-2 focus:ring-[#E53935]/30 [&.input-validation-error]:border-[#E53935]";
+    const string err = "mt-1.5 block text-xs font-medium text-[#B3261E]";
+    // #E53935 is used for borders/accents; button fill is #C62828 so cream label text passes WCAG AA (5.3:1).
+    const string danger = "min-h-[44px] rounded-full bg-[#C62828] px-7 py-2.5 text-sm font-semibold text-[#FDF8EC] transition hover:bg-[#B71C1C] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E53935] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80";
 }
 
 <div class="tw">
     <div class="mx-auto max-w-6xl px-4 pt-24 pb-16">
         <h1 class="font-serif text-3xl font-bold text-cream">My Account</h1>
-        <p class="mt-1 text-sm text-neutral-400">Account settings</p>
+        <p class="mt-1 text-sm text-cream/80">Account settings</p>
 
         <div class="mt-8 grid gap-8 lg:grid-cols-3">
             <aside class="lg:col-span-1">
                 <partial name="_AccountSettingsNav" />
             </aside>
 
-            <section class="rounded-3xl bg-white p-6 shadow-sm sm:p-10 lg:col-span-2">
-                <h2 class="font-serif text-2xl font-semibold text-[#1e3932]">We'll be sad to see you go</h2>
+            <section class="rounded-2xl border border-white/10 bg-[#F9F9F9] p-6 sm:p-8 lg:col-span-2">
+                <h2 class="font-serif text-2xl font-semibold text-[#1E3932]">We’ll be sad to see you go</h2>
 
-                <div class="mt-4 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-[#1e3932]">
-                    <p class="font-semibold text-[#d62b1f]"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Deleting your account is permanent and cannot be undone.</p>
-                    <ul class="mt-3 list-disc space-y-1 pl-5 text-gray-700">
+                <div class="mt-4 rounded-xl border border-[#E53935]/60 bg-[#FDF0EE] p-5 text-sm text-[#1E3932]">
+                    <p class="font-semibold text-[#B3261E]"><i class="fa-solid fa-triangle-exclamation mr-1" aria-hidden="true"></i>Deleting your account is permanent and can’t be undone.</p>
+                    <ul class="mt-3 list-disc space-y-1 pl-5 text-[#3F4A44]">
                         <li>Your name, Campus ID, mobile number, photo and email are erased and you can no longer sign in.</li>
                         <li>Your linked Google sign-in is removed.</li>
                         <li>Past orders and audit records are kept in anonymized form for one academic year, per shop policy.</li>
-                        <li>You cannot delete your account while you have active pickup orders.</li>
+                        <li>You can’t delete your account while you have active pickup orders.</li>
                     </ul>
                 </div>
 
                 <form id="delete-account-form" asp-action="DeleteAccount" method="post" class="mt-6 space-y-6">
-                    <div asp-validation-summary="ModelOnly" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-[#d62b1f]"></div>
+                    <div asp-validation-summary="ModelOnly" class="rounded-lg border border-[#E53935]/50 bg-[#FDF0EE] px-4 py-3 text-sm text-[#B3261E]"></div>
 
                     @if (Model.HasPassword)
                     {
                         <div>
                             <label class="@label" for="confirmPassword">Confirm your password</label>
-                            <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="current-password" required class="@field" />
+                            <div class="relative">
+                                <input id="confirmPassword" name="confirmPassword" type="password" data-pw-toggle autocomplete="current-password" required placeholder="Your password" class="@field" />
+                            </div>
                         </div>
                     }
                     else
                     {
                         <div>
                             <label class="@label" for="confirmText">Type DELETE to confirm</label>
-                            <input id="confirmText" name="confirmText" type="text" autocomplete="off" required class="@field" />
+                            <input id="confirmText" name="confirmText" type="text" autocomplete="off" required placeholder="DELETE" aria-describedby="confirmText-err" class="@field" />
+                            <span id="confirmText-err" class="@err" role="alert"></span>
                         </div>
                     }
 
-                    <button type="submit"
-                            class="rounded-full bg-[#d62b1f] px-7 py-2.5 text-sm font-semibold text-white transition hover:bg-[#b01f15]">
-                        Request Account Deletion
-                    </button>
+                    <button type="submit" data-loading="Deleting…" class="@danger">Delete My Account</button>
                 </form>
             </section>
         </div>
     </div>
 </div>
 
+<dialog id="delete-dialog" aria-labelledby="delete-title"
+        class="w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[#E53935]/60 bg-[#F9F9F9] p-0 text-[#1E3932] shadow-2xl backdrop:bg-[#1a0f0d]/70">
+    <div class="p-6">
+        <h2 id="delete-title" class="font-serif text-xl font-semibold text-[#B3261E]">Delete your account for good?</h2>
+        <p class="mt-2 text-sm text-[#3F4A44]">This can’t be undone. You’ll be signed out right away.</p>
+        <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
+            <button type="button" id="delete-confirm" class="@danger">Yes, Delete Account</button>
+            <button type="button" id="delete-cancel" autofocus
+                    class="min-h-[44px] rounded-full bg-[#00754a] px-7 py-2.5 text-sm font-semibold text-[#FDF8EC] transition hover:bg-[#1E3932] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00754a] focus-visible:ring-offset-2">
+                Keep My Account
+            </button>
+        </div>
+    </div>
+</dialog>
+
 @section Scripts {
+    <partial name="_FormUx" />
     <script>
-        document.getElementById('delete-account-form')?.addEventListener('submit', function (e) {
-            if (!confirm('Delete your BrewStop account permanently? This cannot be undone.')) {
+        (function() {
+            var form = document.getElementById('delete-account-form'),
+                dlg = document.getElementById('delete-dialog'),
+                confirmed = false;
+            if (!form) return;
+
+            form.addEventListener('submit', function(e) {
+                if (confirmed) return;
                 e.preventDefault();
-            }
-        });
+
+                var t = document.getElementById('confirmText');
+                if (t) {
+                    var msg = document.getElementById('confirmText-err');
+                    if (t.value.trim() !== 'DELETE') {
+                        msg.textContent = 'Type DELETE in capital letters to continue.';
+                        t.classList.add('input-validation-error');
+                        t.focus();
+                        return;
+                    }
+                    msg.textContent = '';
+                    t.classList.remove('input-validation-error');
+                }
+                if (!form.checkValidity()) { form.reportValidity(); return; }
+
+                if (typeof dlg.showModal === 'function') dlg.showModal();
+                else if (confirm('Delete your BrewStop account permanently? This cannot be undone.')) { confirmed = true; form.requestSubmit(); }
+            });
+
+            document.getElementById('delete-cancel').addEventListener('click', function() { dlg.close(); });
+            document.getElementById('delete-confirm').addEventListener('click', function() {
+                confirmed = true; dlg.close(); form.requestSubmit();
+            });
+        })();
     </script>
 }

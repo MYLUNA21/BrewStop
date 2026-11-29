@@ -61,6 +61,25 @@
                     @RenderBody()
                 </main>
             </div>
+
+            <!-- Barista Rules & Guide Modal -->
+            <div id="staffGuideModal"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-label="Barista Do's and Don'ts"
+                 class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+                 onclick="if (event.target === this) this.classList.add('hidden')">
+                <div class="relative max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-white/10 bg-espresso p-6 shadow-2xl">
+                    <button type="button"
+                            onclick="document.getElementById('staffGuideModal').classList.add('hidden')"
+                            aria-label="Close guide"
+                            class="sticky top-0 z-10 float-right inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-card px-3 py-1.5 text-xs font-semibold text-cream transition hover:border-caramel/50 hover:text-caramel">
+                        <i class="fa-solid fa-xmark" aria-hidden="true"></i> Close
+                    </button>
+
+                    <partial name="~/Views/Barista/_BaristaGuide.cshtml" />
+                </div>
+            </div>
         </div>
     }
     else
@@ -94,6 +113,13 @@
                                 <li><a asp-controller="MenuItems" asp-action="Index" class="@Nav("MenuItems")">Manage Menu</a></li>
                                 <li><a asp-controller="Inventory" asp-action="Index" class="@Nav("Inventory")">Inventory</a></li>
                                 <li><a asp-controller="Barista" asp-action="Index" class="@Nav("Barista")">Barista</a></li>
+                                <li>
+                                    <button type="button"
+                                            onclick="document.getElementById('staffGuideModal').classList.remove('hidden')"
+                                            class="rounded-full px-4 py-2 text-sm font-medium text-neutral-200 transition-colors duration-200 hover:bg-caramel/10 hover:text-caramel">
+                                        <i class="fa-solid fa-circle-question mr-1 text-caramel"></i>Guide
+                                    </button>
+                                </li>
                             }
                             <li><a asp-controller="Home" asp-action="Privacy" class="@Nav("Home", "Privacy")">About</a></li>
                         </ul>
@@ -333,6 +359,30 @@
                 </div>
             </div>
         </footer>
+
+        @if (isAdmin)
+        {
+            <!-- Admin Rules & Guide Modal -->
+            <div class="tw">
+                <div id="staffGuideModal"
+                     role="dialog"
+                     aria-modal="true"
+                     aria-label="Admin Do's and Don'ts"
+                     class="fixed inset-0 z-[1050] hidden flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+                     onclick="if (event.target === this) this.classList.add('hidden')">
+                    <div class="relative max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-white/10 bg-espresso p-6 shadow-2xl">
+                        <button type="button"
+                                onclick="document.getElementById('staffGuideModal').classList.add('hidden')"
+                                aria-label="Close guide"
+                                class="sticky top-0 z-10 float-right inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-card px-3 py-1.5 text-xs font-semibold text-cream transition hover:border-caramel/50 hover:text-caramel">
+                            <i class="fa-solid fa-xmark" aria-hidden="true"></i> Close
+                        </button>
+
+                        <partial name="~/Views/Admin/_AdminGuide.cshtml" />
+                    </div>
+                </div>
+            </div>
+        }
     }
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
@@ -372,6 +422,7 @@
                         if (isOpen(d)) { setOpen(d, false); d.querySelector('[data-dd-btn]').focus(); }
                     });
                     var dlg = document.getElementById('delete-dialog'); if (dlg && dlg.open) dlg.close();
+                    var guide = document.getElementById('staffGuideModal'); if (guide) guide.classList.add('hidden');
                 });
 
                 // Mobile collapse

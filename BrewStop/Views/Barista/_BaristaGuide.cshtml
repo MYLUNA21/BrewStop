@@ -1,0 +1,111 @@
+﻿@* Views/Barista/_BaristaGuide.cshtml : Barista Do's & Don'ts. Use: <partial name="_BaristaGuide" /> *@
+@{
+    var sections = new (string Title, string Icon, string[] Dos, string[] Donts)[]
+    {
+        ("Order queue", "fa-mug-hot",
+            new[]
+            {
+                "Accept a new order to move it from Placed to Preparing.",
+                "Mark an order Ready once the drink is finished (Preparing to Ready).",
+                "Check the note and add-ons on each card. Special instructions are listed in Notifications while an order is Placed or Preparing.",
+                "Refresh the queue if you see “changed in the meantime”. Another staff member already moved that order."
+            },
+            new[]
+            {
+                "Don’t skip steps. Placed can’t go straight to Ready.",
+                "Don’t move an order backwards. Staff can only go forward.",
+                "Don’t try to cancel an order. Only the customer (while Placed) or an Admin can.",
+                "Don’t mark an order Claimed by hand. It only becomes Claimed through a successful QR scan."
+            }),
+        ("Pickup scan", "fa-qrcode",
+            new[]
+            {
+                "Scan the customer’s QR code, or paste the code, only when the order shows Ready.",
+                "Collect payment at the counter after a successful scan. The order is marked Claimed and Paid automatically.",
+                "Read the rejection message: already claimed, expired, cancelled, not Ready yet, or invalid code.",
+                "Remember each code works once and expires 30 minutes after the pickup time slot."
+            },
+            new[]
+            {
+                "Don’t scan an order that isn’t Ready. It will be rejected.",
+                "Don’t retry a rejected code hoping it works. Every rejection is logged with your account.",
+                "Don’t paste anything longer than 512 characters.",
+                "Don’t send more than 30 scans a minute through the scan API. Extra requests get “too many requests”."
+            }),
+        ("Shifts", "fa-clock",
+            new[]
+            {
+                "Clock in when you start. You can clock in up to 2 hours before an assigned shift.",
+                "Clock out when you finish. Your total hours are saved for that shift.",
+                "Check Upcoming and History for your schedule and past hours."
+            },
+            new[]
+            {
+                "Don’t clock in twice. You can’t start a new shift while one is still open.",
+                "Don’t forget to clock out. Clocking in with no assigned shift nearby records an unscheduled shift.",
+                "Don’t try to clock out when you aren’t clocked in."
+            }),
+        ("Stock, recipes & alerts", "fa-bell",
+            new[]
+            {
+                "Use the Recipe Guide, sizes and add-ons as your reference.",
+                "Watch Notifications for low stock (5 or fewer left), sold-out items, new orders, notes and cancellations from the last 24 hours.",
+                "Tell an Admin when an item is low or sold out."
+            },
+            new[]
+            {
+                "Don’t expect to edit the menu, prices, recipes, sizes or add-ons. They’re read-only for Baristas.",
+                "Don’t try to restock inventory or create promo codes. Those are Admin tools.",
+                "Don’t open any /Admin page. It is Admin-only."
+            }),
+        ("Customer features", "fa-user-lock",
+            new[]
+            {
+                "Browse the menu as a reference while you’re signed in as a Barista.",
+                "Use a separate Student or Faculty account if you want to order as a customer."
+            },
+            new[]
+            {
+                "Don’t place orders. Checkout and My Orders are for Student and Faculty accounts only.",
+                "Don’t leave reviews or save favorites. Those are customer-only too."
+            })
+    };
+}
+
+<div class="tw">
+    <div class="space-y-6">
+        <header>
+            <h2 class="font-serif text-2xl font-bold text-cream">Barista Do’s &amp; Don’ts</h2>
+            <p class="mt-1 text-sm text-cream/80">Quick rules for the queue, pickup scan, shifts and alerts.</p>
+        </header>
+
+        @foreach (var s in sections)
+        {
+            <section class="rounded-2xl border border-white/10 bg-card p-5">
+                <h3 class="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-caramel">
+                    <i class="fa-solid @s.Icon" aria-hidden="true"></i>@s.Title
+                </h3>
+                <div class="mt-4 grid gap-6 md:grid-cols-2">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-emerald-300">Do</p>
+                        <ul class="mt-2 space-y-2 text-sm text-cream">
+                            @foreach (var t in s.Dos)
+                            {
+                                <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-emerald-400" aria-hidden="true"></i><span>@t</span></li>
+                            }
+                        </ul>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-red-300">Don’t</p>
+                        <ul class="mt-2 space-y-2 text-sm text-cream">
+                            @foreach (var t in s.Donts)
+                            {
+                                <li class="flex gap-2"><i class="fa-solid fa-circle-xmark mt-0.5 text-red-400" aria-hidden="true"></i><span>@t</span></li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+</div>

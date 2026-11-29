@@ -2,82 +2,85 @@
 @{
     Layout = "_Layout";   // overrides Account/_ViewStart (_AuthLayout)
     ViewData["Title"] = "Personal Information";
-    const string label = "mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-500";
-    const string field = "w-full border-0 border-b border-gray-300 bg-transparent px-0 py-2.5 text-sm text-[#1e3932] placeholder:text-gray-400 focus:border-[#00754a] focus:outline-none focus:ring-0";
-    const string err = "mt-1 block text-xs text-[#d62b1f]";
-    const string btn = "rounded-full bg-[#00754a] px-7 py-2.5 text-sm font-semibold text-white transition hover:bg-[#1e3932]";
+    const string label = "mb-1.5 block text-sm font-semibold text-[#1E3932]";
+    const string field = "block w-full rounded-lg border border-solid border-[#7C847E] bg-[#FCFBF8] px-3.5 py-2.5 text-sm text-[#1E3932] shadow-sm placeholder:text-[#6B726D] transition focus:border-[#00754a] focus:outline-none focus:ring-2 focus:ring-[#00754a]/30 [&.input-validation-error]:border-[#E53935] [&.input-validation-error]:ring-2 [&.input-validation-error]:ring-[#E53935]/20";
+    const string err = "mt-1.5 block text-xs font-medium text-[#B3261E]";
+    const string hint = "mt-1.5 text-xs text-[#55605A]";
+    const string btn = "min-h-[44px] rounded-full bg-[#00754a] px-7 py-2.5 text-sm font-semibold text-[#FDF8EC] transition hover:bg-[#1E3932] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00754a] focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-80";
 }
 
 <div class="tw">
     <div class="mx-auto max-w-6xl px-4 pt-24 pb-16">
         <h1 class="font-serif text-3xl font-bold text-cream">My Account</h1>
-        <p class="mt-1 text-sm text-neutral-400">@Model.Email</p>
+        <p class="mt-1 text-sm text-cream/80">@Model.Email</p>
 
         <div class="mt-8 grid gap-8 lg:grid-cols-3">
             <aside class="lg:col-span-1">
                 <partial name="_AccountSettingsNav" />
             </aside>
 
-            <section id="profile" class="scroll-mt-24 rounded-3xl bg-white p-6 shadow-sm sm:p-10 lg:col-span-2">
-                <h2 class="font-serif text-2xl font-semibold text-[#1e3932]">Personal Information</h2>
-                <p class="mt-1 text-sm text-gray-500">Update your name, Campus ID, mobile number and profile photo.</p>
+            <section id="profile" class="scroll-mt-24 rounded-2xl border border-white/10 bg-[#F9F9F9] p-6 sm:p-8 lg:col-span-2">
+                <h2 class="font-serif text-2xl font-semibold text-[#1E3932]">Personal Information</h2>
+                <p class="mt-1 text-sm text-[#55605A]">Update your name, Campus ID, mobile number and profile photo.</p>
 
                 @if (TempData["Success"] is string ok)
                 {
-                    <p class="mt-5 rounded-xl border border-[#00754a]/20 bg-[#e8f3ee] px-4 py-3 text-sm text-[#1e3932]" role="status">@ok</p>
+                    <span hidden data-toast="@ok"></span>
                 }
 
                 <form asp-action="Manage" method="post" enctype="multipart/form-data" class="mt-6 space-y-6">
-                    <div asp-validation-summary="ModelOnly" class="text-sm text-[#d62b1f]"></div>
+                    <div asp-validation-summary="ModelOnly" class="rounded-lg border border-[#E53935]/50 bg-[#FDF0EE] px-4 py-3 text-sm text-[#B3261E]"></div>
 
                     <div class="flex items-center gap-5">
                         @if (!string.IsNullOrEmpty(Model.AvatarUrl))
                         {
-                            <img src="@Model.AvatarUrl" alt="Profile photo" class="h-20 w-20 rounded-full object-cover ring-2 ring-[#e8f3ee]" />
+                            <img src="@Model.AvatarUrl" alt="Profile photo" class="h-20 w-20 shrink-0 rounded-full object-cover ring-2 ring-[#CFE3D8]" />
                         }
                         else
                         {
-                            <div class="flex h-20 w-20 items-center justify-center rounded-full bg-[#e8f3ee] font-serif text-2xl font-bold text-[#00754a]" aria-hidden="true">
+                            <div class="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[#DCEBE2] font-serif text-2xl font-bold text-[#00754a]" aria-hidden="true">
                                 @(string.IsNullOrWhiteSpace(Model.FullName) ? "B" : Model.FullName.Trim()[0].ToString().ToUpperInvariant())
                             </div>
                         }
-                        <div class="flex-1">
+                        <div class="min-w-0 flex-1">
                             <label asp-for="Avatar" class="@label"></label>
-                            <input asp-for="Avatar" type="file" accept=".jpg,.png,.webp,image/jpeg,image/png,image/webp"
-                                   class="block w-full text-sm text-gray-600 file:mr-4 file:rounded-full file:border-0 file:bg-[#e8f3ee] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-[#1e3932] hover:file:bg-[#d4e9df]" />
-                            <p class="mt-1 text-xs text-gray-400">JPG, PNG or WebP. Max 2 MB.</p>
+                            <input asp-for="Avatar" id="avatar-input" type="file" accept=".jpg,.png,.webp,image/jpeg,image/png,image/webp"
+                                   class="block w-full rounded-lg border border-solid border-[#7C847E] bg-[#FCFBF8] p-1.5 text-sm text-[#1E3932] file:mr-3 file:rounded-full file:border-0 file:bg-[#DCEBE2] file:px-4 file:py-2 file:text-sm file:font-semibold file:text-[#1E3932] hover:file:bg-[#CFE3D8] focus:outline-none focus:ring-2 focus:ring-[#00754a]/30" />
+                            <p class="@hint">JPG, PNG or WebP. Max 2 MB.</p>
+                            <span id="avatar-err" class="@err" role="alert"></span>
                             <span asp-validation-for="Avatar" class="@err"></span>
                         </div>
                     </div>
 
                     @if (string.IsNullOrEmpty(Model.CampusId))
                     {
-                        <p class="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
-                            Add your Campus ID to complete your profile.
+                        <p class="rounded-lg border border-[#B7791F]/50 bg-[#FDF3DC] px-4 py-3 text-sm text-[#5C3B00]">
+                            Almost there. Add your Campus ID to finish your profile.
                         </p>
                     }
 
                     <div>
                         <label class="@label" for="profile-email">Email</label>
-                        <input id="profile-email" value="@Model.Email" readonly disabled class="@field cursor-not-allowed text-gray-400" />
+                        <input id="profile-email" value="@Model.Email" readonly aria-readonly="true" class="block w-full cursor-not-allowed rounded-lg border border-solid border-[#B9BDB8] bg-[#EEECE6] px-3.5 py-2.5 text-sm text-[#55605A]" />
                     </div>
                     <div>
                         <label asp-for="FullName" class="@label"></label>
-                        <input asp-for="FullName" maxlength="150" autocomplete="name" class="@field" />
+                        <input asp-for="FullName" maxlength="150" autocomplete="name" placeholder="e.g. Juan Dela Cruz" class="@field" />
                         <span asp-validation-for="FullName" class="@err"></span>
                     </div>
                     <div>
                         <label asp-for="CampusId" class="@label"></label>
-                        <input asp-for="CampusId" maxlength="30" autocomplete="off" class="@field" />
+                        <input asp-for="CampusId" maxlength="30" autocomplete="off" placeholder="2024-XXXXX" class="@field" />
                         <span asp-validation-for="CampusId" class="@err"></span>
                     </div>
                     <div>
                         <label asp-for="PhoneNumber" class="@label"></label>
-                        <input asp-for="PhoneNumber" type="tel" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="+63 9XX XXX XXXX" class="@field" />
+                        <input asp-for="PhoneNumber" id="phone-input" type="tel" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="09XX XXX XXXX" class="@field" />
+                        <p class="@hint">Optional. We use it for pickup updates only.</p>
                         <span asp-validation-for="PhoneNumber" class="@err"></span>
                     </div>
 
-                    <button type="submit" class="@btn">Save changes</button>
+                    <button type="submit" data-loading="Saving…" class="@btn">Looks Good, Save</button>
                 </form>
             </section>
         </div>
@@ -86,7 +89,33 @@
 
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
+    <partial name="_FormUx" />
     <script>
         if (location.hash === '#notifications') location.replace('@Url.Action("Notifications", "Account")');
+
+        // 09XX XXX XXXX mask (leaves +63 input untouched)
+        (function() {
+            var p = document.getElementById('phone-input');
+            if (!p) return;
+            function fmt() {
+                var v = p.value;
+                if (v.charAt(0) === '+') return;
+                var d = v.replace(/\D/g, '').slice(0, 11);
+                p.value = d.length > 7 ? d.slice(0, 4) + ' ' + d.slice(4, 7) + ' ' + d.slice(7)
+                    : d.length > 4 ? d.slice(0, 4) + ' ' + d.slice(4) : d;
+            }
+            p.addEventListener('input', fmt);
+            fmt();
+        })();
+
+        // Inline avatar size check
+        (function() {
+            var a = document.getElementById('avatar-input'), e = document.getElementById('avatar-err');
+            if (!a || !e) return;
+            a.addEventListener('change', function() {
+                var f = a.files && a.files[0];
+                e.textContent = f && f.size > 2 * 1024 * 1024 ? 'That photo is over 2 MB. Please pick a smaller one.' : '';
+            });
+        })();
     </script>
 }

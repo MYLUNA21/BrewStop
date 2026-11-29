@@ -1,0 +1,140 @@
+﻿@* Views/Admin/_AdminGuide.cshtml : Admin Do's & Don'ts. Use: <partial name="_AdminGuide" /> *@
+@{
+    var sections = new (string Title, string Icon, string[] Dos, string[] Donts)[]
+    {
+        ("Orders", "fa-receipt",
+            new[]
+            {
+                "Move Placed to Preparing or Cancelled.",
+                "Move Preparing to Ready or Cancelled.",
+                "Move Ready to Claimed or Cancelled.",
+                "Cancel when needed. Stock is added back and the pickup QR code stops working.",
+                "Use the Barista pages if you need the live queue and scanner. Admins can open them too."
+            },
+            new[]
+            {
+                "Don’t change a Claimed or Cancelled order. Both are final.",
+                "Don’t skip a step or go backwards (for example Placed to Ready).",
+                "Don’t expect “Claimed” here to scan the QR code or take payment. Settle payment on the Payments page.",
+                "Don’t expect the order list to show everything. It shows all active orders plus the last 14 days of Claimed and Cancelled (up to 60 each)."
+            }),
+        ("Payments", "fa-money-bill-wave",
+            new[]
+            {
+                "Mark Unpaid as Paid when the customer pays. The payment time is saved.",
+                "Mark Paid as Refunded when money is returned.",
+                "Review the Cash and GCash totals and filter by status, method or date."
+            },
+            new[]
+            {
+                "Don’t mark a Cancelled order as Paid.",
+                "Don’t move Paid back to Unpaid.",
+                "Don’t refund an order that isn’t Paid."
+            }),
+        ("Menu & stock", "fa-mug-saucer",
+            new[]
+            {
+                "Create, edit and delete menu items. Photos must be JPG, JPEG, PNG or WEBP, up to 2 MB.",
+                "Set the exact stock for each item on the Inventory page. Zero or higher.",
+                "Set stock after creating a new item. New items start at 0 and show as sold out until you restock.",
+                "Restock when the dashboard shows low stock (5 or fewer) or sold out."
+            },
+            new[]
+            {
+                "Don’t enter a negative quantity.",
+                "Don’t delete an item that has existing orders. It will be refused.",
+                "Don’t upload files that aren’t JPG, PNG or WEBP images, or images over 2 MB."
+            }),
+        ("Users & roles", "fa-users-gear",
+            new[]
+            {
+                "Assign one role per person: Student, Faculty, Barista or Admin.",
+                "Lock or unlock an account. Unlocking also resets failed sign-in attempts.",
+                "Open a person’s details to see their order history.",
+                "Tell the person to sign in again after a role change. It resets their session."
+            },
+            new[]
+            {
+                "Don’t remove the Admin role from the last remaining Admin.",
+                "Don’t pick a role that isn’t Student, Faculty, Barista or Admin.",
+                "Don’t re-assign the role someone already has. It’s refused."
+            }),
+        ("Promotions", "fa-tags",
+            new[]
+            {
+                "Create a code with 3 to 30 letters or numbers. It is saved in capitals.",
+                "Set an expiry date of today or later. The code works through the end of that day.",
+                "Set a maximum number of uses (at least 1) if you want to limit it.",
+                "Turn a code on or off any time."
+            },
+            new[]
+            {
+                "Don’t use spaces or symbols in a code.",
+                "Don’t reuse a code that already exists.",
+                "Don’t set a percentage above 100.",
+                "Don’t set an expiry date in the past."
+            }),
+        ("Reports & audit log", "fa-chart-line",
+            new[]
+            {
+                "Pick a date range on Reports and export the CSV (cancelled orders are left out of sales totals).",
+                "Use the dashboard date filter for revenue, best sellers, shifts and alerts. It covers up to 366 days.",
+                "Search the audit log by text, action or date range. It shows 25 entries per page.",
+                "Check rejected QR scans on the dashboard (last 7 days)."
+            },
+            new[]
+            {
+                "Don’t look for edit or delete on the audit log. It is view-only.",
+                "Don’t expect the dashboard to count cancelled orders as revenue."
+            }),
+        ("Customer features", "fa-user-lock",
+            new[]
+            {
+                "Expect to land on the Admin dashboard when you open the home page or the menu.",
+                "Use a separate Student or Faculty account to try ordering as a customer."
+            },
+            new[]
+            {
+                "Don’t place orders or check out. Those are for Student and Faculty accounts only.",
+                "Don’t leave reviews or save favorites. Those are customer-only."
+            })
+    };
+}
+
+<div class="tw">
+    <div class="space-y-6">
+        <header>
+            <h2 class="font-serif text-2xl font-bold text-cream">Admin Do’s &amp; Don’ts</h2>
+            <p class="mt-1 text-sm text-cream/80">Quick rules for orders, payments, menu, users, promos and reports.</p>
+        </header>
+
+        @foreach (var s in sections)
+        {
+            <section class="rounded-2xl border border-white/10 bg-card p-5">
+                <h3 class="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-caramel">
+                    <i class="fa-solid @s.Icon" aria-hidden="true"></i>@s.Title
+                </h3>
+                <div class="mt-4 grid gap-6 md:grid-cols-2">
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-emerald-300">Do</p>
+                        <ul class="mt-2 space-y-2 text-sm text-cream">
+                            @foreach (var t in s.Dos)
+                            {
+                                <li class="flex gap-2"><i class="fa-solid fa-circle-check mt-0.5 text-emerald-400" aria-hidden="true"></i><span>@t</span></li>
+                            }
+                        </ul>
+                    </div>
+                    <div>
+                        <p class="text-xs font-semibold uppercase tracking-wider text-red-300">Don’t</p>
+                        <ul class="mt-2 space-y-2 text-sm text-cream">
+                            @foreach (var t in s.Donts)
+                            {
+                                <li class="flex gap-2"><i class="fa-solid fa-ban mt-0.5 text-red-400" aria-hidden="true"></i><span>@t</span></li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+</div>

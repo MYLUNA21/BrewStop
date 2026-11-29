@@ -1,0 +1,179 @@
+﻿@* Views/Shared/_FormUx.cshtml : toasts, password eye toggle, button loading states, reduced-motion *@
+<style>
+    input[type="password"]::-ms-reveal,
+    input[type="password"]::-ms-clear {
+        display: none;
+    }
+
+    #bs-toasts {
+        position: fixed;
+        right: 1rem;
+        bottom: 1rem;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: .5rem;
+        max-width: 22rem;
+        pointer-events: none;
+    }
+
+    .bs-toast {
+        pointer-events: auto;
+        display: flex;
+        align-items: flex-start;
+        gap: .625rem;
+        padding: .75rem 1rem;
+        border-radius: .75rem;
+        font: 500 .875rem/1.35 system-ui, sans-serif;
+        color: #FDF8EC;
+        background: #1E3932;
+        border: 1px solid rgba(253,248,236,.2);
+        box-shadow: 0 8px 24px rgba(26,15,13,.35);
+        animation: bs-toast-in .2s ease-out;
+    }
+
+    .bs-toast--error {
+        background: #C62828;
+    }
+
+    .bs-toast button {
+        margin-left: auto;
+        background: none;
+        border: 0;
+        color: inherit;
+        cursor: pointer;
+        min-width: 1.5rem;
+        min-height: 1.5rem;
+    }
+
+    @@keyframes bs-toast-in {
+        from {
+            opacity: 0;
+            transform: translateY(8px);
+        }
+
+        to {
+            opacity: 1;
+            transform: none;
+        }
+    }
+
+    .bs-spinner {
+        display: inline-block;
+        width: 1em;
+        height: 1em;
+        margin-right: .5em;
+        vertical-align: -.125em;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        border-radius: 9999px;
+        animation: bs-spin .7s linear infinite;
+    }
+
+    @@keyframes bs-spin {
+        to {
+            transform: rotate(360deg);
+        }
+    }
+
+    .bs-eye {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        right: 0;
+        width: 2.75rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        color: var(--bs-eye, #55605A);
+        border-radius: 0 .5rem .5rem 0;
+    }
+
+        .bs-eye:hover {
+            color: var(--bs-eye-hover, #1E3932);
+        }
+
+        .bs-eye:focus-visible {
+            outline: 2px solid #00754a;
+            outline-offset: -2px;
+        }
+
+    @@media (prefers-reduced-motion: reduce) {
+        .bs-toast {
+            animation: none;
+        }
+
+        .bs-spinner {
+            animation: none;
+            border-right-color: currentColor;
+            opacity: .6;
+        }
+    }
+</style>
+
+<div id="bs-toasts" role="status" aria-live="polite"></div>
+
+<script>
+    (function() {
+        var EYE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+        var EYE_OFF = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19C5.6 19 2 12 2 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
+
+        // ---- Toasts ----
+        function toast(msg, kind) {
+            var host = document.getElementById('bs-toasts');
+            if (!host || !msg) return;
+            var t = document.createElement('div');
+            t.className = 'bs-toast' + (kind === 'error' ? ' bs-toast--error' : '');
+            var s = document.createElement('span'); s.textContent = msg;
+            var x = document.createElement('button'); x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.innerHTML = '&times;';
+            x.addEventListener('click', function() { t.remove(); });
+            t.appendChild(s); t.appendChild(x); host.appendChild(t);
+            setTimeout(function() { t.remove(); }, kind === 'error' ? 7000 : 4500);
+        }
+        window.bsToast = toast;
+        document.querySelectorAll('[data-toast]').forEach(function(el) {
+            toast(el.getAttribute('data-toast'), el.getAttribute('data-toast-kind'));
+        });
+
+        // ---- Password eye toggles (aria-pressed) ----
+        document.querySelectorAll('input[data-pw-toggle]').forEach(function(input) {
+            var host = input.parentElement;
+            host.style.position = 'relative';
+            input.style.paddingRight = '2.75rem';
+            var b = document.createElement('button');
+            b.type = 'button'; b.className = 'bs-eye';
+            b.setAttribute('aria-pressed', 'false'); b.setAttribute('aria-label', 'Show password');
+            b.innerHTML = EYE;
+            b.addEventListener('click', function() {
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                b.setAttribute('aria-pressed', show ? 'true' : 'false');
+                b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+                b.innerHTML = show ? EYE_OFF : EYE;
+                input.focus();
+            });
+            host.appendChild(b);
+        });
+
+        // ---- Button loading state (runs only if client validation passed) ----
+        document.addEventListener('submit', function(e) {
+            if (e.defaultPrevented) return;
+            var btn = e.target.querySelector('button[type="submit"][data-loading]');
+            if (!btn) return;
+            setTimeout(function() {
+                btn.dataset.label = btn.innerHTML;
+                btn.disabled = true; btn.setAttribute('aria-busy', 'true');
+                btn.innerHTML = '<span class="bs-spinner" aria-hidden="true"></span>' + btn.getAttribute('data-loading');
+            }, 0);
+        });
+        window.addEventListener('pageshow', function(e) {
+            if (!e.persisted) return;
+            document.querySelectorAll('button[data-label]').forEach(function(b) {
+                b.disabled = false; b.removeAttribute('aria-busy'); b.innerHTML = b.dataset.label;
+            });
+        });
+    })();
+</script>

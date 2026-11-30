@@ -25,8 +25,8 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 {
     options.SignIn.RequireConfirmedAccount = false;
-    options.SignIn.RequireConfirmedEmail = false;
-    options.User.RequireUniqueEmail = false;              // email is optional; uniqueness is enforced in AccountController
+    options.SignIn.RequireConfirmedEmail = true;
+    options.User.RequireUniqueEmail = true;
 
     options.Lockout.AllowedForNewUsers = true;            // SRS-FR-02
     options.Lockout.MaxFailedAccessAttempts = 5;
@@ -130,6 +130,8 @@ builder.Services.AddRateLimiter(o =>
     static bool IsAuth(HttpContext c) => HttpMethods.IsPost(c.Request.Method)
         && (c.Request.Path.StartsWithSegments("/Account/Login", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/Register", StringComparison.OrdinalIgnoreCase)
+         || c.Request.Path.StartsWithSegments("/Account/VerifyEmail", StringComparison.OrdinalIgnoreCase)
+         || c.Request.Path.StartsWithSegments("/Account/ResendVerificationCode", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/ExternalLogin", StringComparison.OrdinalIgnoreCase));
 
     static bool IsScan(HttpContext c) => HttpMethods.IsPost(c.Request.Method)

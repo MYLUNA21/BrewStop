@@ -4,6 +4,10 @@
     ViewData["Title"] = "Register";
 }
 <h1 class="text-xl font-semibold mb-4">Create account</h1>
+@if (TempData["Error"] is string errMsg)
+{
+    <div role="alert" class="mb-4 rounded-lg border border-[#EF5350]/60 bg-[#EF5350]/10 px-3 py-2 text-sm text-[#FFB4AB]">@errMsg</div>
+}
 <form asp-action="Register" method="post" class="space-y-4">
     <div asp-validation-summary="ModelOnly" class="text-sm text-red-400"></div>
     <div>
@@ -31,15 +35,47 @@
     </div>
     <div>
         <label asp-for="Password" class="block text-sm mb-1"></label>
-        <input asp-for="Password" class="@ViewData["Input"]" autocomplete="new-password" />
+        <div class="relative">
+            <input asp-for="Password" class="@ViewData["Input"] pr-11" autocomplete="new-password" />
+            <button type="button" data-pw-btn aria-controls="Password" aria-label="Show password" aria-pressed="false"
+                    class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-stone-400 transition hover:text-amber-400 focus:outline-none focus-visible:text-amber-400 focus-visible:ring-2 focus-visible:ring-amber-500">
+                <svg data-icon-show class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                <svg data-icon-hide class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19C5.6 19 2 12 2 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M1 1l22 22" /><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2" /></svg>
+            </button>
+        </div>
         <span asp-validation-for="Password" class="text-xs text-red-400"></span>
     </div>
     <div>
         <label asp-for="ConfirmPassword" class="block text-sm mb-1"></label>
-        <input asp-for="ConfirmPassword" class="@ViewData["Input"]" autocomplete="new-password" />
+        <div class="relative">
+            <input asp-for="ConfirmPassword" class="@ViewData["Input"] pr-11" autocomplete="new-password" />
+            <button type="button" data-pw-btn aria-controls="ConfirmPassword" aria-label="Show password" aria-pressed="false"
+                    class="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-stone-400 transition hover:text-amber-400 focus:outline-none focus-visible:text-amber-400 focus-visible:ring-2 focus-visible:ring-amber-500">
+                <svg data-icon-show class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                <svg data-icon-hide class="hidden h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19C5.6 19 2 12 2 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M1 1l22 22" /><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2" /></svg>
+            </button>
+        </div>
         <span asp-validation-for="ConfirmPassword" class="text-xs text-red-400"></span>
     </div>
     <partial name="_Captcha" model="@("register")" />
     <button type="submit" class="@ViewData["Btn"]">Register</button>
     <p class="text-sm text-stone-400 text-center">Have an account? <a asp-action="Login" class="hover:text-amber-400">Sign in</a></p>
 </form>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll('[data-pw-btn]').forEach(function(btn) {
+            var input = document.getElementById(btn.getAttribute('aria-controls'));
+            if (!input) return;
+            btn.addEventListener('click', function() {
+                var show = input.type === 'password';
+                input.type = show ? 'text' : 'password';
+                btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+                btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+                btn.querySelector('[data-icon-show]').classList.toggle('hidden', show);
+                btn.querySelector('[data-icon-hide]').classList.toggle('hidden', !show);
+                input.focus();
+            });
+        });
+    </script>
+}

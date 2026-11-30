@@ -46,10 +46,10 @@ public class AccountController(
         }
 
         var userName = m.UserName.Trim();
-        var emailAddress = string.IsNullOrWhiteSpace(m.Email) ? null : m.Email.Trim();
+        var emailAddress = m.Email.Trim();
 
         var domain = config["Campus:AllowedEmailDomain"];
-        if (emailAddress is not null && !string.IsNullOrWhiteSpace(domain) &&
+        if (!string.IsNullOrWhiteSpace(domain) &&
             !emailAddress.EndsWith("@" + domain, StringComparison.OrdinalIgnoreCase))
             ModelState.AddModelError(nameof(m.Email), $"Use your campus email (@{domain}).");
 
@@ -59,34 +59,187 @@ public class AccountController(
         if (await users.FindByNameAsync(userName) is not null)
             ModelState.AddModelError(nameof(m.UserName), "Username is already taken.");
 
-        if (emailAddress is not null && await users.FindByEmailAsync(emailAddress) is not null)
+        if (await users.FindByEmailAsync(emailAddress) is not null)
             ModelState.AddModelError(nameof(m.Email), "Email is already registered.");
+
+        // Password policy is enforced now (user is only created after OTP verification)
+        var probe = new ApplicationUser { UserName = userName, Email = emailAddress };
+        foreach (var validator in users.PasswordValidators)
+        {
+            var pv = await validator.ValidateAsync(users, probe, m.Password);
+            if (!pv.Succeeded)
+                foreach (var e in pv.Errors) ModelState.AddModelError(nameof(m.Password), e.Description);
+        }
 
         if (!ModelState.IsValid) return View(m);
 
-        var user = new ApplicationUser
+        var pending = new PendingRegistration
         {
             UserName = userName,
-            Email = emailAddress,
-            EmailConfirmed = true,
             FullName = m.FullName.Trim(),
-            CampusId = await NewCampusIdAsync()
+            Email = emailAddress,
+            Role = m.Role,
+            PasswordHash = users.PasswordHasher.HashPassword(probe, m.Password),
+            Code = NewOtp(),
+            ExpiresAt = DateTimeOffset.UtcNow.Add(VerifyCodeLifetime)
         };
 
-        var result = await users.CreateAsync(user, m.Password);
-        if (!result.Succeeded)
+        cache.Set(PendingKey(emailAddress), pending, VerifyCodeLifetime);
+        await SendVerificationEmailAsync(pending);
+
+        return RedirectToAction(nameof(VerifyEmail), new { email = emailAddress });
+    }
+
+    // ===================== Registration email OTP (IMemoryCache only; no DB until verified) =====================
+    private const int MaxVerifyAttempts = 5;
+    private static readonly TimeSpan VerifyCodeLifetime = TimeSpan.FromMinutes(10);
+
+    private sealed class PendingRegistration
+    {
+        public string UserName { get; init; } = "";
+        public string FullName { get; init; } = "";
+        public string Email { get; init; } = "";
+        public string Role { get; init; } = "";
+        public string PasswordHash { get; init; } = "";
+        public string Code { get; set; } = "";
+        public int Attempts { get; set; }
+        public DateTimeOffset ExpiresAt { get; set; }
+    }
+
+    private string PendingKey(string emailAddress) =>
+        "regverify:" + (users.NormalizeEmail(emailAddress.Trim()) ?? "");
+
+    private static string NewOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+
+    private Task SendVerificationEmailAsync(PendingRegistration p) =>
+        email.SendAsync(p.Email, "Your BrewStop verification code",
+            $"<p>Hi {WebUtility.HtmlEncode(p.FullName)},</p>" +
+            $"<p>Your BrewStop verification code is: <b style=\"font-size:20px;letter-spacing:4px\">{p.Code}</b></p>" +
+            "<p>It expires in 10 minutes. If you didn't try to create a BrewStop account, you can ignore this email.</p>");
+
+    [HttpGet, AllowAnonymous]
+    public IActionResult VerifyEmail(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return RedirectToAction(nameof(Register));
+
+        if (!cache.TryGetValue(PendingKey(email), out PendingRegistration? p) || p is null ||
+            p.ExpiresAt <= DateTimeOffset.UtcNow)
         {
-            foreach (var e in result.Errors) ModelState.AddModelError("", e.Description);
+            TempData["Error"] = "Your verification session expired. Please register again.";
+            return RedirectToAction(nameof(Register));
+        }
+
+        return View(new VerifyEmailViewModel { Email = p.Email, ExpiresAtUnix = p.ExpiresAt.ToUnixTimeSeconds() });
+    }
+
+    [HttpPost, AllowAnonymous]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailViewModel m)
+    {
+        var emailAddress = (m.Email ?? string.Empty).Trim();
+        var key = PendingKey(emailAddress);
+        var found = cache.TryGetValue(key, out PendingRegistration? entry) && entry is not null;
+
+        IActionResult Redisplay(string? codeError)
+        {
+            ModelState.Remove(nameof(m.Code));
+            ModelState.Remove(nameof(m.ExpiresAtUnix));
+            m.Code = string.Empty;
+            m.ExpiresAtUnix = entry?.ExpiresAt.ToUnixTimeSeconds() ?? 0;
+            if (codeError is not null) ModelState.AddModelError(nameof(m.Code), codeError);
             return View(m);
         }
 
-        await users.AddToRoleAsync(user, m.Role);
-        await audit.LogAsync(user.Id, "RoleAssigned", $"Role={m.Role}; Source=Registration");
-        log.LogInformation("User registered {UserId} as {Role}", user.Id, m.Role);
+        if (!ModelState.IsValid) return Redisplay(null);
+
+        if (!found || entry!.ExpiresAt <= DateTimeOffset.UtcNow)
+        {
+            cache.Remove(key);
+            TempData["Error"] = "Your verification code expired. Please register again.";
+            return RedirectToAction(nameof(Register));
+        }
+
+        bool ok;
+        int attempts;
+        lock (entry)
+        {
+            ok = entry.Attempts < MaxVerifyAttempts &&
+                 CryptographicOperations.FixedTimeEquals(
+                     Encoding.UTF8.GetBytes(entry.Code), Encoding.UTF8.GetBytes(m.Code.Trim()));
+            if (!ok && entry.Attempts < MaxVerifyAttempts) entry.Attempts++;
+            attempts = entry.Attempts;
+        }
+
+        if (!ok)
+        {
+            return Redisplay(attempts >= MaxVerifyAttempts
+                ? "Too many incorrect attempts. Request a new code."
+                : $"Incorrect code. {MaxVerifyAttempts - attempts} attempt(s) left.");
+        }
+
+        cache.Remove(key);   // single use
+
+        if (entry.Role is not (AppRoles.Student or AppRoles.Faculty) ||
+            await users.FindByNameAsync(entry.UserName) is not null ||
+            await users.FindByEmailAsync(entry.Email) is not null)
+        {
+            TempData["Error"] = "That username or email was just taken. Please register again.";
+            return RedirectToAction(nameof(Register));
+        }
+
+        var user = new ApplicationUser
+        {
+            UserName = entry.UserName,
+            Email = entry.Email,
+            EmailConfirmed = true,
+            FullName = entry.FullName,
+            CampusId = await NewCampusIdAsync(),
+            PasswordHash = entry.PasswordHash
+        };
+
+        var result = await users.CreateAsync(user);
+        if (!result.Succeeded)
+        {
+            log.LogWarning("Registration create failed for {Email}: {Errors}",
+                entry.Email, string.Join("; ", result.Errors.Select(e => e.Description)));
+            TempData["Error"] = "We couldn't create your account. Please register again.";
+            return RedirectToAction(nameof(Register));
+        }
+
+        await users.AddToRoleAsync(user, entry.Role);
+        await audit.LogAsync(user.Id, "RoleAssigned", $"Role={entry.Role}; Source=Registration");
+        await audit.LogAsync(user.Id, "EmailVerified", "Source=RegistrationOtp");
+        await audit.LogAsync(user.Id, "UserRegistered", "Source=EmailOtp");
+        log.LogInformation("User registered {UserId} as {Role}", user.Id, entry.Role);
 
         await signIn.SignInAsync(user, isPersistent: false);
         TempData["Success"] = "Welcome to BrewStop! Your account is ready.";
         return LocalRedirect("/");
+    }
+
+    [HttpPost, AllowAnonymous]
+    public async Task<IActionResult> ResendVerificationCode(string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return RedirectToAction(nameof(Register));
+
+        var key = PendingKey(email);
+        if (!cache.TryGetValue(key, out PendingRegistration? p) || p is null)
+        {
+            TempData["Error"] = "Your verification session expired. Please register again.";
+            return RedirectToAction(nameof(Register));
+        }
+
+        lock (p)
+        {
+            p.Code = NewOtp();
+            p.Attempts = 0;
+            p.ExpiresAt = DateTimeOffset.UtcNow.Add(VerifyCodeLifetime);
+        }
+
+        cache.Set(key, p, VerifyCodeLifetime);   // restarts the 10-minute window
+        await SendVerificationEmailAsync(p);
+
+        TempData["Success"] = "A new verification code has been sent.";
+        return RedirectToAction(nameof(VerifyEmail), new { email = p.Email });
     }
 
     private async Task<string> NewCampusIdAsync()
@@ -897,4 +1050,4 @@ public class AccountController(
         return View("Info", new InfoViewModel("Account deleted",
             "Your personal data has been erased. Past orders are kept in anonymized form for one academic year."));
     }
-}   
+}

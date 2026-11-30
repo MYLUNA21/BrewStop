@@ -18,8 +18,8 @@ public class RegisterViewModel
     [StringLength(30), Display(Name = "Campus ID")]
     public string? CampusId { get; set; }
 
-    [EmailAddress, StringLength(256), Display(Name = "Email")]
-    public string? Email { get; set; }
+    [Required, EmailAddress, StringLength(256), Display(Name = "Email")]
+    public string Email { get; set; } = string.Empty;
 
     [Required]
     public string Role { get; set; } = AppRoles.Student;
@@ -29,6 +29,17 @@ public class RegisterViewModel
 
     [Required, DataType(DataType.Password), Compare(nameof(Password)), Display(Name = "Confirm password")]
     public string ConfirmPassword { get; set; } = string.Empty;
+}
+
+public class VerifyEmailViewModel
+{
+    [Required, EmailAddress, StringLength(256)]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, RegularExpression(@"^\d{6}$", ErrorMessage = "Enter the 6-digit code."), Display(Name = "Verification code")]
+    public string Code { get; set; } = string.Empty;
+
+    public long ExpiresAtUnix { get; set; }
 }
 
 public class LoginViewModel

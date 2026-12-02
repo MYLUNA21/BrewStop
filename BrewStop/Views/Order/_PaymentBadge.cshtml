@@ -1,0 +1,13 @@
+@model BrewStop.Models.Order
+@{
+    var (cls, icon) = Model.PaymentStatus switch
+    {
+        PaymentStatus.Paid => ("bg-emerald-500/15 text-emerald-300", "fa-circle-check"),
+        PaymentStatus.Refunded => ("bg-sky-500/15 text-sky-300", "fa-rotate-left"),
+        _ => ("bg-amber-500/15 text-amber-300", "fa-clock")
+    };
+}
+<span data-payment-status="@Model.Id"
+      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold @cls">
+    <i class="fa-solid @icon" aria-hidden="true"></i>@Model.PaymentStatus.Label()
+</span>

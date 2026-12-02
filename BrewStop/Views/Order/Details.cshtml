@@ -6,6 +6,15 @@
     var pickupLocal = Slots.ToLocal(Model.PickupAtUtc);
     var subtotal = Model.Items.Sum(i => i.UnitPrice * i.Quantity);
     var isActive = Model.Status is OrderStatus.Placed or OrderStatus.Preparing or OrderStatus.Ready;
+    var isPaid = Model.PaymentStatus == PaymentStatus.Paid;
+    var canPayOnline = !isPaid
+        && Model.PaymentMethod != PaymentMethod.Cash
+        && Model.Status != OrderStatus.Cancelled;
+    // Online checkout IDs are GUIDs; only show references a customer typed themselves.
+    var showRef = !string.IsNullOrWhiteSpace(Model.PaymentReference) && !Guid.TryParse(Model.PaymentReference, out _);
+    var cancelPrompt = isPaid
+        ? "Cancel this paid order? The shop will arrange your refund."
+        : "Cancel this order?";
 }
 
 <div class="tw">
@@ -27,11 +36,22 @@
                class="rounded-full border border-white/15 px-5 py-2 text-sm font-semibold text-cream transition hover:border-caramel hover:text-caramel">
                 <i class="fa-solid fa-receipt mr-1"></i>View Receipt
             </a>
+            @if (canPayOnline)
+            {
+                <a asp-controller="Pay" asp-action="Start" asp-route-id="@Model.Id"
+                   class="inline-flex min-h-[44px] items-center rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-espresso no-underline transition hover:bg-emerald-400">
+                    <i class="fa-solid fa-wallet mr-1" aria-hidden="true"></i>Pay now online
+                </a>
+            }
         </div>
 
+        @if (TempData["Success"] is string okMsg)
+        {
+            <p class="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300" role="status">@okMsg</p>
+        }
         @if (TempData["Error"] is string err)
         {
-            <p class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">@err</p>
+            <p class="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300" role="alert">@err</p>
         }
 
         @if (Model.Status == OrderStatus.Ready)
@@ -52,12 +72,12 @@
                 </div>
                 <div>
                     <dt class="text-neutral-400">Payment</dt>
-                    <dd class="text-cream">@Model.PaymentMethod · @Model.PaymentStatus.Label()</dd>
+                    <dd class="flex flex-wrap items-center gap-2 text-cream">@Model.PaymentMethod <partial name="_PaymentBadge" model="Model" /></dd>
                 </div>
-                @if (!string.IsNullOrWhiteSpace(Model.PaymentReference))
+                @if (showRef)
                 {
                     <div class="col-span-2">
-                        <dt class="text-neutral-400">GCash reference</dt>
+                        <dt class="text-neutral-400">Payment reference</dt>
                         <dd class="font-mono text-cream">@Model.PaymentReference</dd>
                     </div>
                 }
@@ -99,7 +119,7 @@
 
         @if (Model.Status == OrderStatus.Ready)
         {
-            <partial name="_Qr" />
+            <partial name="_Qr" model="Model" />
         }
 
         @if (Model.Status == OrderStatus.Claimed)
@@ -177,7 +197,7 @@
         @if (Model.Status == OrderStatus.Placed)
         {
             <form asp-action="Cancel" asp-route-id="@Model.Id" method="post" class="mt-6"
-                  onsubmit="return confirm('Cancel this order?');">
+                  onsubmit="return confirm('@cancelPrompt');">
                 <button type="submit" class="rounded-full border border-red-400/40 px-5 py-2 text-sm text-red-300 hover:bg-red-500/10">Cancel order</button>
             </form>
         }

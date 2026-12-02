@@ -12,6 +12,7 @@ public interface ICustomerNotifier
     Task<int> UnreadCountAsync(string userId, CancellationToken ct = default);
     Task MarkAllReadAsync(string userId, CancellationToken ct = default);
     Task OrderStatusAsync(int orderId, string userId, OrderStatus status, CancellationToken ct = default);
+    Task PaymentReceivedAsync(int orderId, string userId, decimal total, CancellationToken ct = default);
     Task PromotionAsync(Promotion promo, CancellationToken ct = default);
 }
 
@@ -49,6 +50,22 @@ public class CustomerNotifier(ApplicationDbContext db, IHubContext<OrderHub> hub
             Type = d.Value.Type,
             Title = d.Value.Title,
             Message = d.Value.Message,
+            OrderId = orderId
+        };
+        db.CustomerNotifications.Add(note);
+        await db.SaveChangesAsync(ct);
+
+        await PushAsync(note, await UnreadCountAsync(userId, ct), ct);
+    }
+
+    public async Task PaymentReceivedAsync(int orderId, string userId, decimal total, CancellationToken ct = default)
+    {
+        var note = new CustomerNotification
+        {
+            UserId = userId,
+            Type = NotificationType.PaymentReceived,
+            Title = "Payment received",
+            Message = $"We received your \u20B1{total:N2} payment for order #{orderId}. See you at pickup!",
             OrderId = orderId
         };
         db.CustomerNotifications.Add(note);

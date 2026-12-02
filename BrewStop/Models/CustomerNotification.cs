@@ -2,7 +2,7 @@
 
 namespace BrewStop.Models;
 
-public enum NotificationType { OrderPreparing, OrderReady, OrderCompleted, OrderCancelled, Promotion }
+public enum NotificationType { OrderPreparing, OrderReady, OrderCompleted, OrderCancelled, Promotion, PaymentReceived }
 
 public class CustomerNotification
 {

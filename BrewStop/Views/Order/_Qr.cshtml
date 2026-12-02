@@ -1,24 +1,47 @@
-﻿@if (ViewBag.QrToken is string token)
+﻿@model BrewStop.Models.Order?
+@inject BrewStop.Services.IPickupSlotService Slots
+@if (ViewBag.QrToken is string token)
 {
-    <div class="mt-6 rounded-2xl border border-white/10 bg-card p-6 text-center">
-        <p class="text-sm font-semibold uppercase tracking-wider text-caramel">Pickup QR Code (single use)</p>
-        <div id="qr" data-token="@token" class="mx-auto mt-4 inline-block rounded-xl bg-white p-3"></div>
+    var slotText = Model is null ? null : Slots.ToLocal(Model.PickupAtUtc).ToString("ddd, MMM d · h:mm tt");
+    var qrLabel = Model is null ? "Pickup QR code" : $"Pickup QR code for order {Model.Id}";
+
+    <section class="mt-6 rounded-2xl border border-white/10 bg-card p-6 text-center" aria-labelledby="qr-heading">
+        <h2 id="qr-heading" class="text-sm font-semibold uppercase tracking-wider text-caramel">Pickup QR Code (single use)</h2>
+
+        <div class="mx-auto mt-4 w-fit rounded-2xl bg-[#FFFEF7] p-6 shadow-lg shadow-black/30">
+            <div id="qr" data-token="@token" role="img"
+                 aria-label="@qrLabel" class="mx-auto"></div>
+        </div>
+
+        @if (Model is not null)
+        {
+            <p class="mt-4 font-serif text-2xl font-bold text-cream">Order #@Model.Id</p>
+            <p class="text-sm text-neutral-300">Pickup @slotText</p>
+        }
+        <p class="mx-auto mt-3 max-w-sm text-xs text-neutral-400">Show this code to the barista. It works only once, so please don't share it.</p>
 
         <div class="mx-auto mt-4 flex max-w-xl items-stretch gap-2">
-            <input id="qr-token" type="text" readonly value="@token"
-                   class="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-cream" />
+            <input id="qr-token" type="text" readonly value="@token" aria-label="Pickup token"
+                   class="min-w-0 flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 font-mono text-xs text-cream focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel" />
             <button id="qr-copy" type="button"
-                    class="rounded-xl bg-caramel px-4 py-2 text-sm font-semibold text-black hover:opacity-90">
+                    class="min-h-[44px] rounded-xl bg-caramel px-4 py-2 text-sm font-semibold text-espresso transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-cream">
                 Copy Token
             </button>
         </div>
-        <p id="qr-copy-msg" class="mt-2 h-4 text-xs text-green-400" aria-live="polite"></p>
-    </div>
+        <p id="qr-copy-msg" class="mt-2 h-4 text-xs text-emerald-300" aria-live="polite"></p>
+    </section>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script>
         (function() {
             var el = document.getElementById('qr');
-            new QRCode(el, { text: el.dataset.token, width: 200, height: 200, correctLevel: QRCode.CorrectLevel.M });
+            new QRCode(el, {
+                text: el.dataset.token,
+                width: 200,
+                height: 200,
+                colorDark: '#1a0f0d',
+                colorLight: '#fffef7',
+                correctLevel: QRCode.CorrectLevel.M
+            });
 
             var input = document.getElementById('qr-token');
             var msg = document.getElementById('qr-copy-msg');

@@ -60,6 +60,19 @@ if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(goo
             // Correlation cookie must survive the cross-site return from Google
             o.CorrelationCookie.SameSite = SameSiteMode.None;
             o.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
+
+            o.Events.OnRemoteFailure = ctx =>
+            {
+                ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("GoogleAuth")
+                    .LogWarning(ctx.Failure, "Google remote auth failure at {Path}", ctx.Request.Path);
+
+                ctx.HandleResponse();
+                ctx.Response.Redirect(ctx.HttpContext.User.Identity?.IsAuthenticated == true
+                    ? "/"
+                    : "/Account/Login?error=google");
+                return Task.CompletedTask;
+            };
         });
 }
 
@@ -220,6 +233,51 @@ app.UseSession();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+
+// Google users with the placeholder GOOGLE-xxxx CampusId must finish onboarding first
+app.Use(async (ctx, next) =>
+{
+    var principal = ctx.User;
+    if (principal.Identity?.IsAuthenticated == true &&
+        (principal.IsInRole(AppRoles.Student) || principal.IsInRole(AppRoles.Faculty)))
+    {
+        var path = ctx.Request.Path;
+        var exempt = path.StartsWithSegments("/Account/CompleteCampusId", StringComparison.OrdinalIgnoreCase)
+                  || path.StartsWithSegments("/Account/Logout", StringComparison.OrdinalIgnoreCase)
+                  || path.StartsWithSegments("/signin-google", StringComparison.OrdinalIgnoreCase)
+                  || path.StartsWithSegments("/hubs", StringComparison.OrdinalIgnoreCase);
+
+        if (!exempt)
+        {
+            var uid = principal.FindFirstValue(ClaimTypes.NameIdentifier);
+            var campusId = await ctx.RequestServices.GetRequiredService<UserManager<ApplicationUser>>()
+                .Users.AsNoTracking()
+                .Where(u => u.Id == uid)
+                .Select(u => u.CampusId)
+                .FirstOrDefaultAsync(ctx.RequestAborted);
+
+            if (string.IsNullOrWhiteSpace(campusId) ||
+                campusId.StartsWith("GOOGLE-", StringComparison.OrdinalIgnoreCase))
+            {
+                if (path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+                {
+                    ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    await ctx.Response.WriteAsJsonAsync(
+                        new { success = false, message = "Complete your profile first." }, ctx.RequestAborted);
+                    return;
+                }
+
+                var back = HttpMethods.IsGet(ctx.Request.Method) && path != "/"
+                    ? "?returnUrl=" + Uri.EscapeDataString(ctx.Request.Path + ctx.Request.QueryString)
+                    : string.Empty;
+                ctx.Response.Redirect("/Account/CompleteCampusId" + back);
+                return;
+            }
+        }
+    }
+
+    await next();
+});
 
 app.MapControllerRoute(
     name: "default",

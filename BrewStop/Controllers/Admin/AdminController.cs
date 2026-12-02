@@ -23,7 +23,7 @@ public class AdminController(
     ICustomerNotifier notifier) : Controller
 {
     private const int CustomerPageSize = 15;
-    private static readonly string[] CustomerFilters = ["all", "customers", "staff", "frequent", "locked"];
+    private static readonly string[] CustomerFilters = ["all", "customers", "staff", "frequent", "locked", "deleted"];
 
     private string? ActorId => User.FindFirstValue(ClaimTypes.NameIdentifier);
 
@@ -389,13 +389,16 @@ public class AdminController(
                     && db.Roles.Any(r => r.Id == ur.RoleId && r.Name!.Contains(t))));
         }
 
+        var live = search.Where(u => !u.IsDeleted);
+
         IQueryable<ApplicationUser> Apply(string f) => f switch
         {
-            "customers" => search.Where(u => !staffIds.Contains(u.Id)),
-            "staff" => search.Where(u => staffIds.Contains(u.Id)),
-            "frequent" => search.Where(u => frequentIds.Contains(u.Id)),
-            "locked" => search.Where(u => u.LockoutEnd != null && u.LockoutEnd > now),
-            _ => search
+            "customers" => live.Where(u => !staffIds.Contains(u.Id)),
+            "staff" => live.Where(u => staffIds.Contains(u.Id)),
+            "frequent" => live.Where(u => frequentIds.Contains(u.Id)),
+            "locked" => live.Where(u => u.LockoutEnd != null && u.LockoutEnd > now),
+            "deleted" => search.Where(u => u.IsDeleted),
+            _ => live
         };
 
         var counts = new Dictionary<string, int>();

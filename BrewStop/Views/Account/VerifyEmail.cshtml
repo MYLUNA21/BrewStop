@@ -13,6 +13,10 @@
 {
     <span hidden data-toast="@ok"></span>
 }
+@if (TempData["Error"] is string errMsg)
+{
+    <div role="alert" class="mb-4 rounded-lg border border-[#EF5350]/60 bg-[#EF5350]/10 px-3 py-2 text-sm text-[#FFB4AB]">@errMsg</div>
+}
 
 <p class="text-xs font-semibold uppercase tracking-widest text-amber-400">Email verification</p>
 <h1 class="mt-1 text-2xl font-bold text-[#FDF8EC]">Check your email</h1>

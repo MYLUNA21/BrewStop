@@ -85,7 +85,13 @@ public class AccountController(
         };
 
         cache.Set(PendingKey(emailAddress), pending, VerifyCodeLifetime);
-        await SendVerificationEmailAsync(pending);
+        if (!await SendVerificationEmailAsync(pending))
+        {
+            cache.Remove(PendingKey(emailAddress));
+            ModelState.AddModelError(string.Empty,
+                "We couldn't send the verification email. Check the address and try again in a moment.");
+            return View(m);
+        }
 
         return RedirectToAction(nameof(VerifyEmail), new { email = emailAddress });
     }
@@ -111,7 +117,7 @@ public class AccountController(
 
     private static string NewOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-    private Task SendVerificationEmailAsync(PendingRegistration p) =>
+    private Task<bool> SendVerificationEmailAsync(PendingRegistration p) =>
         email.SendAsync(p.Email, "Your BrewStop verification code",
             $"<p>Hi {WebUtility.HtmlEncode(p.FullName)},</p>" +
             $"<p>Your BrewStop verification code is: <b style=\"font-size:20px;letter-spacing:4px\">{p.Code}</b></p>" +
@@ -236,9 +242,12 @@ public class AccountController(
         }
 
         cache.Set(key, p, VerifyCodeLifetime);   // restarts the 10-minute window
-        await SendVerificationEmailAsync(p);
 
-        TempData["Success"] = "A new verification code has been sent.";
+        if (await SendVerificationEmailAsync(p))
+            TempData["Success"] = "A new verification code has been sent.";
+        else
+            TempData["Error"] = "We couldn't send the code. Please try again in a moment.";
+
         return RedirectToAction(nameof(VerifyEmail), new { email = p.Email });
     }
 
@@ -250,6 +259,30 @@ public class AccountController(
             if (!await users.Users.AnyAsync(u => u.CampusId == id)) return id;
         }
         return $"BS-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}";
+    }
+
+    // Short anonymization token (4 hex chars; widens to 6/8 only if collisions persist)
+    private async Task<string> NewAnonTokenAsync()
+    {
+        for (var bytes = 2; bytes <= 4; bytes++)
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(bytes));
+                var anonEmail = $"del-{token.ToLowerInvariant()}@anon.local";
+                var normName = users.NormalizeName(anonEmail);
+                var normEmail = users.NormalizeEmail(anonEmail);
+                var campusId = $"DEL-{token}";
+
+                if (!await users.Users.AnyAsync(u =>
+                        u.NormalizedUserName == normName ||
+                        u.NormalizedEmail == normEmail ||
+                        u.CampusId == campusId))
+                    return token;
+            }
+        }
+
+        throw new InvalidOperationException("Could not generate a unique anonymized identifier.");
     }
 
     [HttpGet, AllowAnonymous]
@@ -264,7 +297,13 @@ public class AccountController(
     }
 
     [HttpGet, AllowAnonymous]
-    public IActionResult Login(string? returnUrl = null) => View(new LoginViewModel { ReturnUrl = returnUrl });
+    public IActionResult Login(string? returnUrl = null, string? error = null)
+    {
+        if (string.Equals(error, "google", StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError(string.Empty, "Your Google sign-in session expired. Please try again.");
+
+        return View(new LoginViewModel { ReturnUrl = returnUrl });
+    }
 
     // Login / Logout
     [HttpPost, AllowAnonymous]
@@ -1005,14 +1044,14 @@ public class AccountController(
         await using var tx = await db.Database.BeginTransactionAsync();
         try
         {
-            var token = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+            var token = await NewAnonTokenAsync();
 
             foreach (var login in await users.GetLoginsAsync(user))
                 await users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
 
             user.FullName = "Deleted User";
-            user.CampusId = $"DELETED-{token}";
-            user.UserName = $"deleted-{token}@deleted.invalid";
+            user.CampusId = $"DEL-{token}";
+            user.UserName = $"del-{token.ToLowerInvariant()}@anon.local";
             user.Email = user.UserName;
             user.EmailConfirmed = false;
             user.PhoneNumber = null;

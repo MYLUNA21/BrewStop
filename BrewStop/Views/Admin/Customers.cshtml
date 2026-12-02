@@ -23,7 +23,8 @@
         ("customers", "Customers", "#4ADE80"),
         ("staff", "Staff", "#22D3EE"),
         ("frequent", "Frequent", "#F5A524"),
-        ("locked", "Locked", "#E5484D")
+        ("locked", "Locked", "#E5484D"),
+        ("deleted", "Deleted", "#78716C")
     };
 
     string Link(string filter, int page)
@@ -43,9 +44,9 @@
 
 <style>
     /* ============================================================
-           BrewStop · Admin · Customer Management
-           Scoped to .cm-root so nothing leaks into other admin pages.
-           ============================================================ */
+               BrewStop · Admin · Customer Management
+               Scoped to .cm-root so nothing leaks into other admin pages.
+               ============================================================ */
     .cm-root {
         --cm-bg: #201A17; /* Midnight Soil */
         --cm-side: #36241C; /* Dark Coffee */

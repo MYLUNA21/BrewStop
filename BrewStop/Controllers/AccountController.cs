@@ -296,9 +296,24 @@ public class AccountController(
             : new InfoViewModel("Invalid link", "This verification link is invalid or expired."));
     }
 
+    // Local-only, non-looping redirect target; falls back to Home/Index.
+    private string SafeReturnUrlOrHome(string? returnUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(returnUrl)
+            && Url.IsLocalUrl(returnUrl)
+            && !returnUrl.StartsWith("/Account/Login", StringComparison.OrdinalIgnoreCase))
+            return returnUrl;
+
+        return Url.Action("Index", "Home") ?? "/";
+    }
+
     [HttpGet, AllowAnonymous]
     public IActionResult Login(string? returnUrl = null, string? error = null)
     {
+        // Already signed in (e.g. returning from Maya Checkout): never show the login + CAPTCHA form again.
+        if (User.Identity?.IsAuthenticated == true)
+            return LocalRedirect(SafeReturnUrlOrHome(returnUrl));
+
         if (string.Equals(error, "google", StringComparison.OrdinalIgnoreCase))
             ModelState.AddModelError(string.Empty, "Your Google sign-in session expired. Please try again.");
 

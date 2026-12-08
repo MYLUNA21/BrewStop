@@ -19,8 +19,8 @@
     {
         ["cash"] = ("Cash", "fa-solid fa-money-bill-wave", "Pay at the counter",
              "Pay the exact total at the counter when you pick up your order."),
-        ["gcash"] = ("GCash", "fa-solid fa-mobile-screen-button", "Digital wallet",
-             "You will be redirected to our secure payment page to pay with GCash."),
+        ["gcash"] = ("GCash", "fa-solid fa-mobile-screen-button", "Pay online with GCash",
+             "You will be redirected to PayMongo's secure checkout to pay with GCash. Your order is marked paid as soon as you return to BrewStop."),
         ["maya"] = ("Maya", "fa-solid fa-wallet", "Digital wallet",
              "You will be redirected to Maya's secure checkout to pay with Maya, QR Ph or card."),
         ["qrph"] = ("QR Ph", "fa-solid fa-qrcode", "Scan with any bank or e-wallet app",
@@ -196,14 +196,6 @@
                         var info = catalog[m.Key];
                         <div data-pay-info="@m.Key" class="hidden border-t border-white/10 bg-espresso/40 px-5 py-4 text-sm text-neutral-300 sm:px-6">
                             <p><i class="fa-solid fa-circle-info mr-2 text-caramel"></i>@info.Info</p>
-                            @if (m.Key == "gcash")
-                            {
-                                <div class="mt-4">
-                                    <label asp-for="Input.PaymentReference" class="@label">GCash reference no. <span class="font-normal normal-case text-neutral-400">(optional)</span></label>
-                                    <input asp-for="Input.PaymentReference" maxlength="40" autocomplete="off" placeholder="e.g. GC-908172635" class="@field uppercase" />
-                                    <span asp-validation-for="Input.PaymentReference" class="@err"></span>
-                                </div>
-                            }
                         </div>
                     }
                     <span asp-validation-for="Input.PaymentMethod" class="@err px-5 pb-4 sm:px-6"></span>
@@ -307,7 +299,7 @@
                     <button id="place-btn" type="submit" disabled
                             class="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-cream px-6 py-3.5 text-sm font-semibold text-espresso shadow-lg shadow-black/30 transition hover:bg-caramel disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-cream">
                         <span id="place-spin" class="hidden size-4 animate-spin rounded-full border-2 border-espresso/30 border-t-espresso"></span>
-                        <span id="place-label">Place Order &mdash; &#8369;<span id="place-total">@Model.Cart.Total.ToString("N2")</span></span>
+                        <span id="place-label"><span id="place-prefix">Place Order</span> &mdash; &#8369;<span id="place-total">@Model.Cart.Total.ToString("N2")</span></span>
                     </button>
                     <p class="mt-3 text-center text-[11px] uppercase tracking-wider text-neutral-500">
                         <i class="fa-solid fa-lock mr-1"></i> Card numbers are never collected or stored by BrewStop
@@ -347,6 +339,7 @@
             var psub = document.getElementById('pay-sub');
             var pchange = document.getElementById('pay-change');
             var picon = document.getElementById('pay-icon');
+            var placePrefix = document.getElementById('place-prefix');
 
             if (!CHOSEN) radios.forEach(function(r) { r.checked = false; });
 
@@ -359,8 +352,12 @@
                 chev.style.transform = open ? 'rotate(180deg)' : '';
             }
 
+            function isGcash() { var r = selected(); return !!r && r.dataset.method === 'gcash'; }
+            function renderPrefix() { if (placePrefix) placePrefix.textContent = isGcash() ? 'Pay with GCash' : 'Place Order'; }
+
             function renderMethod() {
                 var r = selected();
+                renderPrefix();
                 radios.forEach(function(x) {
                     var dot = x.parentElement.querySelector('[data-dot]');
                     if (dot) dot.classList.toggle('hidden', !x.checked);
@@ -521,14 +518,16 @@
                 locked = true;
                 btn.disabled = true;
                 spin.classList.remove('hidden');
-                document.getElementById('place-label').textContent = 'Placing order\u2026';
+                document.getElementById('place-label').textContent = isGcash() ? 'Redirecting to GCash\u2026' : 'Placing order\u2026';
             });
 
             window.addEventListener('pageshow', function(e) {
                 if (e.persisted) {
                     locked = false;
                     spin.classList.add('hidden');
-                    document.getElementById('place-label').innerHTML = 'Place Order &mdash; &#8369;<span id="place-total">' + fmt(subtotal) + '</span>';
+                    document.getElementById('place-label').innerHTML = '<span id="place-prefix"></span> &mdash; &#8369;<span id="place-total">' + fmt(subtotal) + '</span>';
+                    placePrefix = document.getElementById('place-prefix');
+                    renderPrefix();
                     placeTotal = document.getElementById('place-total');
                     refresh();
                 }

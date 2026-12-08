@@ -76,7 +76,7 @@ if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(goo
         });
 }
 
-// Identity.External must be Lax so it is sent on Google's cross-site redirect back; main app cookie stays Strict
+// Identity.External must be Lax so it is sent on Google's cross-site redirect back
 builder.Services.ConfigureExternalCookie(options =>
 {
     options.Cookie.HttpOnly = true;
@@ -92,7 +92,10 @@ builder.Services.ConfigureApplicationCookie(options =>       // SRS-NFR-05
 {
     options.Cookie.HttpOnly = true;
     options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-    options.Cookie.SameSite = SameSiteMode.Strict;
+    // Lax (not Strict): the auth cookie must be sent on top-level cross-site GET redirects,
+    // e.g. Maya/PayMongo Checkout -> /Pay/Return/{id}. Lax still blocks it on cross-site POST/subresource requests;
+    // CSRF on state-changing POSTs remains covered by AutoValidateAntiforgeryToken.
+    options.Cookie.SameSite = SameSiteMode.Lax;
     options.SlidingExpiration = true;
     options.ExpireTimeSpan = TimeSpan.FromMinutes(30);
     options.LoginPath = "/Account/Login";
@@ -196,6 +199,11 @@ builder.Services.Configure<CaptchaOptions>(builder.Configuration.GetSection("Cap
 builder.Services.AddScoped<ICaptchaService, CaptchaService>();
 builder.Services.Configure<MayaOptions>(builder.Configuration.GetSection("Maya"));
 builder.Services.AddHttpClient<IMayaService, MayaCheckoutService>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(20);
+});
+builder.Services.Configure<PayMongoOptions>(builder.Configuration.GetSection("PayMongo"));
+builder.Services.AddHttpClient<IPayMongoService, PayMongoCheckoutService>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(20);
 });

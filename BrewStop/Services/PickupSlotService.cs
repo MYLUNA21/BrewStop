@@ -5,7 +5,14 @@ namespace BrewStop.Services;
 
 public class ShopOptions
 {
+    /// <summary>
+    /// Absolute latest pickup slot (shop-local, HH:mm). Shop:CloseTime may be earlier (e.g. "19:00")
+    /// but is capped to this value, so no slot is ever generated or accepted after it.
+    /// </summary>
+    public const string HardCloseTime = "20:00";
+
     public string OpenTime { get; set; } = "08:00";
+    /// <summary>Last pickup slot (inclusive), shop-local HH:mm. Use "19:00" or "20:00".</summary>
     public string CloseTime { get; set; } = "17:00";
     public int SlotMinutes { get; set; } = 10;
     public int LeadMinutes { get; set; } = 10;
@@ -51,8 +58,9 @@ public class PickupSlotService(IOptions<ShopOptions> options) : IPickupSlotServi
         var nowLocal = ToLocal(DateTime.UtcNow);
         var today = nowLocal.Date;
 
-        var open = today + TimeOnly.Parse(_o.OpenTime, CultureInfo.InvariantCulture).ToTimeSpan();
-        var close = today + TimeOnly.Parse(_o.CloseTime, CultureInfo.InvariantCulture).ToTimeSpan();
+        var (openTime, closeTime) = Hours();
+        var open = today + openTime;
+        var close = today + closeTime;
 
         var earliest = nowLocal.AddMinutes(_o.LeadMinutes);
         var start = earliest > open ? earliest : open;
@@ -61,7 +69,7 @@ public class PickupSlotService(IOptions<ShopOptions> options) : IPickupSlotServi
         var t = today.AddMinutes(minutes);
 
         var slots = new List<PickupSlot>();
-        while (t < close)
+        while (t <= close)      // the closing time itself is the last allowed pickup slot
         {
             var utc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(t, DateTimeKind.Unspecified), _tz);
             activeCounts.TryGetValue(utc, out var count);
@@ -81,5 +89,22 @@ public class PickupSlotService(IOptions<ShopOptions> options) : IPickupSlotServi
         return slots;
     }
 
-    public bool IsValid(DateTime utc) => GetAvailableSlots().Any(s => s.Utc == utc);
+    /// <summary>Operating window (shop-local time of day). CloseTime is capped at ShopOptions.HardCloseTime.</summary>
+    private (TimeSpan Open, TimeSpan Close) Hours()
+    {
+        var open = TimeOnly.Parse(_o.OpenTime, CultureInfo.InvariantCulture).ToTimeSpan();
+        var close = TimeOnly.Parse(_o.CloseTime, CultureInfo.InvariantCulture).ToTimeSpan();
+        var hard = TimeOnly.Parse(ShopOptions.HardCloseTime, CultureInfo.InvariantCulture).ToTimeSpan();
+        return (open, close > hard ? hard : close);
+    }
+
+    /// <summary>Server-side check: inside operating hours AND one of the currently offered slots.</summary>
+    public bool IsValid(DateTime utc)
+    {
+        var (open, close) = Hours();
+        var time = ToLocal(utc).TimeOfDay;
+        if (time < open || time > close) return false;
+
+        return GetAvailableSlots().Any(s => s.Utc == utc);
+    }
 }

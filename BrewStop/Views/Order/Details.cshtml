@@ -11,8 +11,10 @@
     var canPayOnline = !isPaid
         && Model.PaymentMethod != PaymentMethod.Cash
         && Model.Status != OrderStatus.Cancelled;
-    // Online checkout IDs are GUIDs; only show references a customer typed themselves.
-    var showRef = !string.IsNullOrWhiteSpace(Model.PaymentReference) && !Guid.TryParse(Model.PaymentReference, out _);
+    // Online checkout IDs (Maya GUIDs, PayMongo "cs_..." sessions) are internal; only show references a customer typed themselves.
+    var showRef = !string.IsNullOrWhiteSpace(Model.PaymentReference)
+        && !Guid.TryParse(Model.PaymentReference, out _)
+        && !Model.PaymentReference.StartsWith("cs_", StringComparison.Ordinal);
     var cancelPrompt = isPaid
         ? "Cancel this paid order? The shop will arrange your refund."
         : "Cancel this order?";
@@ -39,10 +41,20 @@
             </a>
             @if (canPayOnline)
             {
-                <a asp-controller="Pay" asp-action="Start" asp-route-id="@Model.Id"
-                   class="inline-flex min-h-[44px] items-center rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-espresso no-underline transition hover:bg-emerald-400">
-                    <i class="fa-solid fa-wallet mr-1" aria-hidden="true"></i>Pay now online
-                </a>
+                if (Model.PaymentMethod == PaymentMethod.GCash)
+                {
+                    <a asp-controller="Pay" asp-action="Start" asp-route-id="@Model.Id"
+                       class="inline-flex min-h-[44px] items-center rounded-full bg-blue-600 px-5 py-2 text-sm font-semibold text-white no-underline transition hover:bg-blue-500">
+                        <i class="fa-solid fa-mobile-screen-button mr-1" aria-hidden="true"></i>Pay with GCash
+                    </a>
+                }
+                else
+                {
+                    <a asp-controller="Pay" asp-action="Start" asp-route-id="@Model.Id"
+                       class="inline-flex min-h-[44px] items-center rounded-full bg-emerald-500 px-5 py-2 text-sm font-semibold text-espresso no-underline transition hover:bg-emerald-400">
+                        <i class="fa-solid fa-wallet mr-1" aria-hidden="true"></i>Pay now online
+                    </a>
+                }
             }
         </div>
 

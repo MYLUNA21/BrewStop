@@ -11,6 +11,12 @@ public class CaptchaOptions
     public int MaxCoffee { get; set; } = 4;
     public int ChallengeMinutes { get; set; } = 5;
     public int TokenMinutes { get; set; } = 10;
+
+    // Any image whose file name (without extension) contains one of these tokens is dropped from BOTH
+    // pools: storefront / signage / cafe-exterior photos are ambiguous to a human ("is a CAF sign coffee?"),
+    // so they must never appear as a tile. Override with Captcha:ExcludeNameTokens in configuration.
+    public string[] ExcludeNameTokens { get; set; } =
+        ["sign", "signage", "signboard", "storefront", "shopfront", "facade", "exterior", "caf_sign", "cafe_sign"];
 }
 
 public sealed record CaptchaTile(string Id, string File, bool IsCoffee);
@@ -42,13 +48,32 @@ public class CaptchaService(
     {
         var root = Path.Combine(env.WebRootPath, _o.ImageFolder);
 
-        // FIX: Search the "coffee" subfolder AND the root folder for files starting with "coffee"
+        var tokens = _o.ExcludeNameTokens ?? [];
+
+        var otherAll = List(Path.Combine(root, "other"));
+        var otherNames = otherAll.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Positive pool: "coffee" subfolder + root files starting with "coffee".
+        // Excluded: ambiguous names (signs/storefronts) and anything that also exists in "other".
         var coffee = List(Path.Combine(root, "coffee"))
             .Concat(List(root).Where(f => Path.GetFileName(f).StartsWith("coffee", StringComparison.OrdinalIgnoreCase)))
             .Distinct()
+            .Where(f => !IsExcluded(f, tokens) && !otherNames.Contains(Path.GetFileName(f)))
             .ToList();
 
-        var other = List(Path.Combine(root, "other"));
+        // Negative pool: "other" subfolder only; drop ambiguous names and anything named like a coffee image.
+        var other = otherAll
+            .Where(f => !IsExcluded(f, tokens)
+                     && !Path.GetFileName(f).StartsWith("coffee", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (!_poolLogged)
+        {
+            _poolLogged = true;
+            log.LogInformation("Captcha pools -> coffee: [{Coffee}] | other: [{Other}]",
+                string.Join(", ", coffee.Select(Path.GetFileName)),
+                string.Join(", ", other.Select(Path.GetFileName)));
+        }
 
         if (coffee.Count < _o.MinCoffee || other.Count == 0)
         {
@@ -106,6 +131,15 @@ public class CaptchaService(
 
         cache.Remove(TokKey(token));
         return Task.FromResult(string.Equals(action, expectedAction, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static volatile bool _poolLogged;
+
+    private static bool IsExcluded(string file, string[] tokens)
+    {
+        var name = Path.GetFileNameWithoutExtension(file);
+        return tokens.Any(t => !string.IsNullOrWhiteSpace(t) &&
+                               name.Contains(t, StringComparison.OrdinalIgnoreCase));
     }
 
     private static List<string> List(string dir) =>

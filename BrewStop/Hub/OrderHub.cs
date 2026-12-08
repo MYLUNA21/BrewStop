@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace BrewStop.Hubs;
 
 [Authorize]
-public class OrderHub(ICustomerNotifier notifier) : Hub
+public class OrderHub(ICustomerNotifier notifier, IQueueService queue) : Hub
 {
     public override async Task OnConnectedAsync()
     {
@@ -16,8 +16,11 @@ public class OrderHub(ICustomerNotifier notifier) : Hub
             await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{uid}");
 
             if (!isStaff)
+            {
                 await Clients.Caller.SendAsync("UnreadCountChanged",
                     new { unreadCount = await notifier.UnreadCountAsync(uid) });
+                await Clients.Caller.SendAsync("QueueAheadChanged", await queue.GetForUserAsync(uid));
+            }
         }
 
         if (isStaff)

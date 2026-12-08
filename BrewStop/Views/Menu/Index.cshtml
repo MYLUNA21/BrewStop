@@ -10,6 +10,7 @@
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
     var inv = CultureInfo.InvariantCulture;
     var activeIsDrinks = Model.ActiveGroup == "Drinks";
+    var inStockOnly = Context.Request.Query["inStock"] == "1";
 
     var hasDrinkAddOns = Model.AddOns.Any(a => string.Equals(a.Group?.Trim(), "Drinks", StringComparison.OrdinalIgnoreCase));
     var hasPastryAddOns = Model.AddOns.Any(a => string.Equals(a.Group?.Trim(), "Pastries", StringComparison.OrdinalIgnoreCase));
@@ -57,28 +58,36 @@
             <div class="sticky top-0 z-20 -mx-4 border-b border-white/10 bg-[#1a0f0d]/95 px-4 py-4 backdrop-blur">
                 <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
 
-                    <div id="menu-tabs" role="tablist" aria-label="Menu sections"
-                         class="relative flex w-full rounded-2xl border border-white/10 bg-card p-1 lg:max-w-xl">
-                        <span id="tab-indicator" aria-hidden="true"
-                              class="absolute left-0 top-1 bottom-1 z-0 rounded-2xl bg-caramel shadow-lg transition-all duration-300 ease-out"
-                              style="width:0;transform:translateX(0)"></span>
-                        <button type="button" role="tab" data-tab="drinks" id="tab-drinks" aria-controls="panel-drinks"
-                                aria-selected="@(activeIsDrinks ? "true" : "false")"
-                                class="@tabBase @(activeIsDrinks ? "text-black" : "text-cream")">
-                            <span class="font-serif text-lg font-semibold"><i class="fa-solid fa-mug-hot me-1.5 text-sm"></i>Drinks</span>
-                            <span class="text-xs opacity-80">Coffee, espresso and refreshing brews</span>
-                        </button>
-                        <button type="button" role="tab" data-tab="pastries" id="tab-pastries" aria-controls="panel-pastries"
-                                aria-selected="@(activeIsDrinks ? "false" : "true")"
-                                class="@tabBase @(activeIsDrinks ? "text-cream" : "text-black")">
-                            <span class="font-serif text-lg font-semibold"><i class="fa-solid fa-cookie-bite me-1.5 text-sm"></i>Pastries</span>
-                            <span class="text-xs opacity-80">Freshly baked sweet treats</span>
+                    <div class="flex w-full flex-col gap-3 sm:flex-row sm:items-center lg:w-auto">
+                        <div id="menu-tabs" role="tablist" aria-label="Menu sections"
+                             class="relative flex w-full rounded-2xl border border-white/10 bg-card p-1 lg:max-w-md">
+                            <span id="tab-indicator" aria-hidden="true"
+                                  class="absolute left-0 top-1 bottom-1 z-0 rounded-2xl bg-caramel shadow-lg transition-all duration-300 ease-out"
+                                  style="width:0;transform:translateX(0)"></span>
+                            <button type="button" role="tab" data-tab="drinks" id="tab-drinks" aria-controls="panel-drinks"
+                                    aria-selected="@(activeIsDrinks ? "true" : "false")"
+                                    class="@tabBase @(activeIsDrinks ? "text-black" : "text-cream")">
+                                <span class="font-serif text-lg font-semibold"><i class="fa-solid fa-mug-hot me-1.5 text-sm"></i>Drinks</span>
+                                <span class="text-xs opacity-80">Coffee, espresso and refreshing brews</span>
+                            </button>
+                            <button type="button" role="tab" data-tab="pastries" id="tab-pastries" aria-controls="panel-pastries"
+                                    aria-selected="@(activeIsDrinks ? "false" : "true")"
+                                    class="@tabBase @(activeIsDrinks ? "text-cream" : "text-black")">
+                                <span class="font-serif text-lg font-semibold"><i class="fa-solid fa-cookie-bite me-1.5 text-sm"></i>Pastries</span>
+                                <span class="text-xs opacity-80">Freshly baked sweet treats</span>
+                            </button>
+                        </div>
+
+                        <button type="button" id="stock-pill" aria-pressed="@(inStockOnly ? "true" : "false")"
+                                class="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-white/15 bg-card px-4 py-3 text-sm font-semibold text-cream transition hover:border-caramel focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel aria-pressed:border-caramel aria-pressed:bg-caramel aria-pressed:text-black">
+                            <i class="fa-solid fa-box-open text-xs" aria-hidden="true"></i>In Stock Only
                         </button>
                     </div>
 
                     <form id="menu-form" method="get" asp-action="Index" role="search"
                           class="flex flex-1 flex-col gap-3 sm:flex-row lg:max-w-xl">
                         <input type="hidden" name="group" id="f-group" value="@Model.ActiveGroup" />
+                        <input type="hidden" name="inStock" id="f-stock" value="1" @(inStockOnly ? "" : "disabled") />
                         <div class="relative flex-1">
                             <label for="menu-search" class="sr-only">Search the menu</label>
                             <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm text-caramel"></i>
@@ -124,7 +133,7 @@
                                  data-stock="@item.Stock" data-badge="@item.BadgeText"
                                  data-pop="@item.Popularity.ToString("0.000", inv)"
                                  data-search="@((item.Name + " " + item.Description + " " + item.CategoryName).ToLowerInvariant())"
-                                 class="group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-card transition duration-300 hover:-translate-y-1 hover:border-caramel/50 hover:shadow-2xl hover:shadow-black/40">
+                                 class="@(inStockOnly && item.Stock <= 0 ? "hidden " : "")group relative flex flex-col overflow-hidden rounded-3xl border border-white/10 bg-card transition duration-300 hover:-translate-y-1 hover:border-caramel/50 hover:shadow-2xl hover:shadow-black/40">
 
                             <div class="relative aspect-[4/5] overflow-hidden bg-espresso">
                                 @if (isBarista)
@@ -307,7 +316,7 @@
                                  data-stock="@item.Stock" data-badge="@item.BadgeText"
                                  data-pop="@item.Popularity.ToString("0.000", inv)"
                                  data-search="@((item.Name + " " + item.Description + " " + item.CategoryName).ToLowerInvariant())"
-                                 class="group relative flex flex-col overflow-hidden rounded-[1.75rem] border border-[#d4a373]/30 bg-[#f5efe6] text-[#1a0f0d] shadow-lg shadow-black/30 transition duration-300 hover:-translate-y-1 hover:shadow-2xl">
+                                 class="@(inStockOnly && item.Stock <= 0 ? "hidden " : "")group relative flex flex-col overflow-hidden rounded-[1.75rem] border border-[#d4a373]/30 bg-[#f5efe6] text-[#1a0f0d] shadow-lg shadow-black/30 transition duration-300 hover:-translate-y-1 hover:shadow-2xl">
 
                             <div class="relative aspect-[16/11] overflow-hidden bg-[#e9dfcf]">
                                 @if (isBarista)
@@ -561,24 +570,47 @@
 
         if (sort && form) sort.addEventListener('change', function() { form.submit(); });
 
-        /* live search */
-        if (search) {
-            search.addEventListener('input', function() {
-                var q = search.value.trim().toLowerCase();
-                document.querySelectorAll('[data-panel]').forEach(function(panel) {
-                    var shown = 0;
-                    panel.querySelectorAll('[data-card]').forEach(function(card) {
-                        var hit = !q || (card.dataset.search || '').indexOf(q) !== -1;
-                        card.classList.toggle('hidden', !hit);
-                        if (hit) shown++;
-                    });
-                    var count = panel.querySelector('[data-count]');
-                    if (count) count.textContent = shown + ' items';
-                    var empty = panel.querySelector('[data-empty]');
-                    if (empty) empty.classList.toggle('hidden', shown !== 0);
+        /* live search + in-stock filter */
+        var stockPill = document.getElementById('stock-pill');
+        var stockInput = document.getElementById('f-stock');
+        var inStockOnly = !!stockPill && stockPill.getAttribute('aria-pressed') === 'true';
+
+        function applyFilters() {
+            var q = search ? search.value.trim().toLowerCase() : '';
+            document.querySelectorAll('[data-panel]').forEach(function(panel) {
+                var shown = 0;
+                panel.querySelectorAll('[data-card]').forEach(function(card) {
+                    var hit = !q || (card.dataset.search || '').indexOf(q) !== -1;
+                    var stocked = !inStockOnly || parseInt(card.dataset.stock || '0', 10) > 0;
+                    var show = hit && stocked;
+                    card.classList.toggle('hidden', !show);
+                    if (show) shown++;
                 });
+                var count = panel.querySelector('[data-count]');
+                if (count) count.textContent = shown + ' items';
+                var empty = panel.querySelector('[data-empty]');
+                if (empty) empty.classList.toggle('hidden', shown !== 0);
             });
         }
+
+        if (search) search.addEventListener('input', applyFilters);
+
+        if (stockPill) {
+            stockPill.addEventListener('click', function() {
+                inStockOnly = stockPill.getAttribute('aria-pressed') !== 'true';
+                stockPill.setAttribute('aria-pressed', inStockOnly ? 'true' : 'false');
+                if (stockInput) stockInput.disabled = !inStockOnly;
+
+                var url = new URL(window.location.href);
+                if (inStockOnly) url.searchParams.set('inStock', '1');
+                else url.searchParams.delete('inStock');
+                history.replaceState(null, '', url);
+
+                applyFilters();
+            });
+        }
+
+        if (inStockOnly) applyFilters();
 
         /* customize modal */
         var modal = document.getElementById('menu-modal');

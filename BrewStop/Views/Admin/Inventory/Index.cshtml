@@ -3,16 +3,39 @@
 @{
     ViewData["Title"] = "Manage Inventory";
     var n = 0;
+    var lowOnly = ViewBag.LowOnly is true;
+    int lowCount = ViewBag.LowCount ?? 0;
+    int totalCount = ViewBag.TotalCount ?? Model.Count;
+    int threshold = ViewBag.Threshold ?? 5;
 }
 
 <div class="tw">
     <div class="mx-auto max-w-6xl p-6 text-cream">
-        <div class="mb-5 flex items-center justify-between">
+        <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
             <h1 class="font-serif text-2xl font-bold">Inventory <span class="text-caramel">Management</span></h1>
-            <a asp-controller="MenuItems" asp-action="Index"
-               class="rounded-lg border border-white/20 px-4 py-2 text-sm text-cream hover:border-caramel hover:text-caramel">
-                <i class="fa-solid fa-arrow-left mr-1"></i> Back to Menu
-            </a>
+            <div class="flex flex-wrap items-center gap-2">
+                @if (lowCount > 0)
+                {
+                    <span id="low-stock-badge" class="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-amber-400/10 px-3 py-1.5 text-xs font-bold text-amber-200">
+                        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>@lowCount low stock
+                    </span>
+                }
+                else
+                {
+                    <span id="low-stock-badge" class="inline-flex items-center gap-2 rounded-full border border-green-500/40 bg-green-500/10 px-3 py-1.5 text-xs font-bold text-green-300">
+                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i>All stocked
+                    </span>
+                }
+                <a asp-action="Index" asp-route-lowOnly="@(lowOnly ? (bool?)null : true)"
+                   role="switch" aria-checked="@(lowOnly ? "true" : "false")"
+                   class="inline-flex items-center gap-2 rounded-full border px-4 py-1.5 text-sm font-semibold no-underline transition @(lowOnly ? "border-caramel bg-caramel text-espresso" : "border-white/20 text-cream hover:border-caramel hover:text-caramel")">
+                    <i class="fa-solid fa-filter text-xs" aria-hidden="true"></i>Low Stock Only
+                </a>
+                <a asp-controller="MenuItems" asp-action="Index"
+                   class="rounded-lg border border-white/20 px-4 py-2 text-sm text-cream hover:border-caramel hover:text-caramel">
+                    <i class="fa-solid fa-arrow-left mr-1"></i> Back to Menu
+                </a>
+            </div>
         </div>
 
         @if (TempData["Success"] is string ok)
@@ -36,6 +59,14 @@
                     </tr>
                 </thead>
                 <tbody>
+                    @if (Model.Count == 0)
+                    {
+                        <tr class="border-t border-white/10">
+                            <td colspan="5" class="px-4 py-10 text-center text-neutral-400">
+                                @(lowOnly ? "No items are at or below the low-stock level." : "No inventory entries yet.")
+                            </td>
+                        </tr>
+                    }
                     @foreach (var i in Model)
                     {
                         <tr class="border-t border-white/10 hover:bg-white/5">
@@ -52,7 +83,7 @@
                                 {
                                     <span class="inline-flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-red-500"></span>Sold out</span>
                                 }
-                                else if (i.Quantity <= 5)
+                                else if (i.Quantity <= threshold)
                                 {
                                     <span class="inline-flex items-center gap-2"><span class="h-2 w-2 rounded-full bg-amber-400"></span>Low (@i.Quantity)</span>
                                 }
@@ -63,6 +94,7 @@
                             </td>
                             <td class="px-4 py-3">
                                 <form asp-action="Update" asp-route-id="@i.Id" method="post" class="flex items-center justify-end gap-2">
+                                    <input type="hidden" name="lowOnly" value="@(lowOnly ? "true" : "false")" />
                                     <input type="number" name="quantity" min="0" value="@i.Quantity"
                                            class="w-20 rounded-lg border border-white/10 bg-black/30 px-3 py-1.5 text-center text-cream focus:border-caramel focus:outline-none" />
                                     <button class="rounded-lg bg-caramel px-4 py-1.5 text-xs font-semibold text-espresso hover:opacity-90">
@@ -75,7 +107,8 @@
                 </tbody>
             </table>
             <div class="border-t border-white/10 px-4 py-3 text-xs text-neutral-400">
-                Showing <b class="text-cream">@Model.Count</b> entries
+                Showing <b class="text-cream">@Model.Count</b> of <b class="text-cream">@totalCount</b> entries
+                &middot; low stock is @threshold or fewer
             </div>
         </div>
     </div>

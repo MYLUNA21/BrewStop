@@ -4,6 +4,7 @@
     ViewData["Title"] = $"Order #{Model.Id}";
     ViewData["LiveReload"] = true;
     var pickupLocal = Slots.ToLocal(Model.PickupAtUtc);
+    var queueAhead = ViewData["QueueAhead"] as int?;
     var subtotal = Model.Items.Sum(i => i.UnitPrice * i.Quantity);
     var isActive = Model.Status is OrderStatus.Placed or OrderStatus.Preparing or OrderStatus.Ready;
     var isPaid = Model.PaymentStatus == PaymentStatus.Paid;
@@ -64,6 +65,7 @@
 
         <section class="mt-5 rounded-3xl border border-white/10 bg-card p-5 sm:p-6">
             <partial name="_Progress" model="Model" />
+            <partial name="_QueueAhead" model="(Model.Id, queueAhead)" />
 
             <dl class="mt-6 grid grid-cols-2 gap-4 border-t border-white/10 pt-5 text-sm">
                 <div>

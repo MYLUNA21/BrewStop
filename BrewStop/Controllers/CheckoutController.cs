@@ -24,6 +24,7 @@ public class CheckoutContact
 public class CheckoutController(
     ICartService cart,
     IPickupSlotService slots,
+    IQueueService queue,
     ICaptchaService captcha,
     IInventoryService inventory,
     IAuditService audit,
@@ -60,7 +61,7 @@ public class CheckoutController(
         }
 
         var user = await users.GetUserAsync(User);
-        return Render(c, new CheckoutInput(), ContactFrom(user), terms: false, methodChosen: false);
+        return await RenderAsync(c, new CheckoutInput(), ContactFrom(user), terms: false, methodChosen: false, HttpContext.RequestAborted);
     }
 
     [HttpPost("/Order/Checkout")]
@@ -87,6 +88,8 @@ public class CheckoutController(
         DateTime pickupUtc = default;
         if (input.PickupSlot is null || !TryParseSlot(input.PickupSlot, out pickupUtc) || !slots.IsValid(pickupUtc))
             ModelState.AddModelError("Input.PickupSlot", "Please choose an available pickup time.");
+        else if (await queue.CountForSlotAsync(pickupUtc, ct) >= queue.HardCap)
+            ModelState.AddModelError("Input.PickupSlot", "That pickup time is full. Please choose another slot.");
 
         var methodChosen = Request.Form.ContainsKey("Input.PaymentMethod");
         if (!methodChosen || !Enum.IsDefined(input.PaymentMethod) || !SupportedMethods().Contains(input.PaymentMethod))
@@ -110,12 +113,12 @@ public class CheckoutController(
             ModelState.AddModelError("Input.Note", "Your note plus edited contact details exceed 200 characters. Please shorten your note.");
 
         if (!ModelState.IsValid)
-            return Render(c, input, contact, acceptTerms, methodChosen);
+            return await RenderAsync(c, input, contact, acceptTerms, methodChosen, ct);
 
         if (!await captcha.VerifyAsync(Request, "checkout", ct))
         {
             ModelState.AddModelError(string.Empty, "Captcha verification failed. Please try again.");
-            return Render(c, input, contact, acceptTerms, methodChosen);
+            return await RenderAsync(c, input, contact, acceptTerms, methodChosen, ct);
         }
 
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
@@ -174,7 +177,7 @@ public class CheckoutController(
 
             ModelState.AddModelError(string.Empty,
                 $"Sorry, not enough stock for: {string.Join(", ", names)}. Please update your cart.");
-            return Render(await cart.GetAsync(), input, contact, acceptTerms, true);
+            return await RenderAsync(await cart.GetAsync(), input, contact, acceptTerms, true, ct);
         }
 
         var promo = await promotions.ApplyPromotionAsync(input.PromoCode, subtotal, ct);
@@ -182,7 +185,7 @@ public class CheckoutController(
         {
             await tx.RollbackAsync(ct);
             ModelState.AddModelError("Input.PromoCode", promo.Error!);
-            return Render(await cart.GetAsync(), input, contact, acceptTerms, true);
+            return await RenderAsync(await cart.GetAsync(), input, contact, acceptTerms, true, ct);
         }
         order.PromoCode = promo.Code;
         order.DiscountAmount = promo.Discount;
@@ -255,8 +258,15 @@ public class CheckoutController(
         });
     }
 
-    private IActionResult Render(CartViewModel c, CheckoutInput input, CheckoutContact contact, bool terms, bool methodChosen)
+    private async Task<IActionResult> RenderAsync(CartViewModel c, CheckoutInput input, CheckoutContact contact, bool terms, bool methodChosen, CancellationToken ct)
     {
+        var baseSlots = slots.GetAvailableSlots();
+        var activeCounts = await db.Orders.AsNoTracking()
+            .Where(o => o.Status == OrderStatus.Placed || o.Status == OrderStatus.Preparing)
+            .GroupBy(o => o.PickupAtUtc)
+            .Select(g => new { Slot = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => DateTime.SpecifyKind(x.Slot, DateTimeKind.Utc), x => x.Count, ct);
+
         ViewData["Methods"] = SupportedMethods().Select(m => m.ToString()).ToList();
         ViewData["MethodChosen"] = methodChosen;
         ViewData["AcceptTerms"] = terms;
@@ -264,7 +274,7 @@ public class CheckoutController(
         return View("Index", new CheckoutViewModel
         {
             Cart = c,
-            Slots = slots.GetAvailableSlots(),
+            Slots = slots.GetAvailableSlots(activeCounts),
             Input = input
         });
     }

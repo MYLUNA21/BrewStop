@@ -36,6 +36,22 @@
             setTimeout(function() { el.remove(); }, 9000);
         }
 
+        function setAhead(orderId, ahead) {
+            document.querySelectorAll('[data-queue-ahead="' + orderId + '"]').forEach(function(el) {
+                var n = el.querySelector('[data-queue-count]');
+                if (n) n.textContent = ahead;
+                el.classList.remove('hidden');
+                el.classList.add('inline-flex');
+            });
+        }
+
+        function hideAhead(orderId) {
+            document.querySelectorAll('[data-queue-ahead="' + orderId + '"]').forEach(function(el) {
+                el.classList.add('hidden');
+                el.classList.remove('inline-flex');
+            });
+        }
+
         function render(orderId, status) {
             document.querySelectorAll('[data-order-status="' + orderId + '"]').forEach(function(e) {
                 e.dataset.status = status;
@@ -45,6 +61,7 @@
             document.querySelectorAll('[data-progress="' + orderId + '"] [data-step]').forEach(function(li, i) {
                 li.dataset.state = status === 'Claimed' || i < idx ? 'done' : i === idx ? 'active' : 'todo';
             });
+            if (status !== 'Placed' && status !== 'Preparing') hideAhead(orderId);
         }
 
         var conn = new signalR.HubConnectionBuilder()
@@ -60,6 +77,14 @@
             else if (u.status === 'Claimed') toast('Order #' + u.orderId + ' was picked up. Enjoy!', 'info');
             if (RELOAD && (u.status === 'Ready' || u.status === 'Claimed')) setTimeout(function() { location.reload(); }, 1800);
         });
+
+        conn.on('QueueAheadChanged', function(list) {
+            if (!Array.isArray(list)) return;
+            list.forEach(function(r) {
+                if (r && r.orderId != null && r.ahead != null) setAhead(r.orderId, r.ahead);
+            });
+        });
+
         conn.onreconnected(function() { if (RELOAD) location.reload(); });
         conn.start().catch(function(e) { console.warn('Order hub unavailable', e); });
     })();

@@ -190,6 +190,7 @@ builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
 builder.Services.AddScoped<IPromotionService, PromotionService>();
 builder.Services.AddScoped<ICustomerNotifier, CustomerNotifier>();
+builder.Services.AddScoped<IQueueService, QueueService>();
 builder.Services.AddMemoryCache();
 builder.Services.Configure<CaptchaOptions>(builder.Configuration.GetSection("Captcha"));
 builder.Services.AddScoped<ICaptchaService, CaptchaService>();

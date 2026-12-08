@@ -16,7 +16,7 @@ public interface ICustomerNotifier
     Task PromotionAsync(Promotion promo, CancellationToken ct = default);
 }
 
-public class CustomerNotifier(ApplicationDbContext db, IHubContext<OrderHub> hub, IEmailService mailer) : ICustomerNotifier
+public class CustomerNotifier(ApplicationDbContext db, IHubContext<OrderHub> hub, IEmailService mailer, IQueueService queue) : ICustomerNotifier
 {
     public Task<int> UnreadCountAsync(string userId, CancellationToken ct = default) =>
         db.CustomerNotifications.AsNoTracking().CountAsync(n => n.UserId == userId && !n.IsRead, ct);
@@ -34,6 +34,8 @@ public class CustomerNotifier(ApplicationDbContext db, IHubContext<OrderHub> hub
 
     public async Task OrderStatusAsync(int orderId, string userId, OrderStatus status, CancellationToken ct = default)
     {
+        await queue.BroadcastAsync(ct);
+
         var d = Describe(orderId, status);
         if (d is null) return;
 

@@ -6,6 +6,7 @@
     ViewData["Title"] = "Order placed";
     ViewData["LiveReload"] = false;
     var pickupLocal = Slots.ToLocal(Model.PickupAtUtc);
+    var queueAhead = ViewData["QueueAhead"] as int?;
     var subtotal = Model.Items.Sum(i => i.UnitPrice * i.Quantity);
     var isPaid = Model.PaymentStatus == PaymentStatus.Paid;
     var canPayOnline = !isPaid
@@ -60,6 +61,8 @@
                 <section class="@cardCls">
                     <h2 class="@h2">Order Status</h2>
                     <div class="mt-5"><partial name="_Progress" model="Model" /></div>
+
+                    <partial name="_QueueAhead" model="(Model.Id, queueAhead)" />
 
                     <dl class="mt-6 grid gap-4 border-t border-white/10 pt-5 text-sm sm:grid-cols-2">
                         <div>
@@ -137,7 +140,6 @@
                                         <p class="text-xs text-neutral-400">Qty: @i.Quantity</p>
                                     </div>
                                 </div>
-                                <span class="shrink-0 text-cream">&#8369;@((i.UnitPrice * i.Quantity).ToString("N2"))</span>
                                 <span class="shrink-0 text-cream">&#8369;@((i.UnitPrice * i.Quantity).ToString("N2"))</span>
                             </li>
                         }

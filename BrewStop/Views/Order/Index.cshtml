@@ -6,6 +6,7 @@
     ViewData["LiveReload"] = false;
 
     var active = ViewBag.ActiveOrders as List<BrewStop.Models.Order> ?? new();
+    var queueAhead = ViewData["QueueAhead"] as Dictionary<int, int> ?? new();
     var past = Model;
     int pastPage = ViewBag.PastPage ?? 1;
     int pastTotalPages = ViewBag.PastTotalPages ?? 1;
@@ -91,6 +92,7 @@
                             var local = Slots.ToLocal(o.PickupAtUtc);
                             var shown = o.Items.Take(3).ToList();
                             var more = o.Items.Count - shown.Count;
+                            int? ahead = queueAhead.TryGetValue(o.Id, out var qa) ? qa : null;
 
                             <article class="rounded-3xl border border-white/10 bg-card p-5 shadow-lg shadow-black/20 transition hover:border-caramel/40 sm:p-6">
                                 <div class="flex items-start justify-between gap-3">
@@ -141,6 +143,8 @@
                                     <div><dt class="inline">Ready by: </dt><dd class="inline @payTone">@local.ToString(whenFmt)</dd></div>
                                     <div><dt class="inline">Payment: </dt><dd class="inline @payTone">@o.PaymentMethod</dd></div>
                                 </dl>
+
+                                <partial name="_QueueAhead" model="(o.Id, ahead)" />
 
                                 <div class="mt-5 border-t border-white/10 pt-5">
                                     <partial name="_Progress" model="o" />
@@ -209,7 +213,7 @@
                                     <form asp-action="Reorder" asp-route-id="@o.Id" method="post">
                                         <button type="submit"
                                                 class="inline-flex items-center gap-1.5 rounded-full bg-caramel px-4 py-1.5 text-xs font-semibold text-black transition hover:bg-cream">
-                                            <i class="fa-solid fa-rotate-right"></i> Order Again
+                                            <i class="fa-solid fa-rotate-right"></i> Reorder
                                         </button>
                                     </form>
                                 </div>

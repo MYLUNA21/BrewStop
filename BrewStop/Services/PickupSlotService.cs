@@ -10,10 +10,12 @@ public class ShopOptions
     public int SlotMinutes { get; set; } = 10;
     public int LeadMinutes { get; set; } = 10;
     public string TimeZone { get; set; } = "Asia/Manila";
+    public int BusySlotThreshold { get; set; } = 5;
+    public int SlotHardCap { get; set; } = 8;
 }
 
 /// <param name="Utc">Slot start in UTC (what gets stored).</param>
-public record PickupSlot(DateTime Utc, string Label)
+public record PickupSlot(DateTime Utc, string Label, int ActiveCount = 0, bool IsBusy = false, bool IsFull = false)
 {
     public string Value => Utc.ToString("yyyy-MM-dd'T'HH:mm'Z'", CultureInfo.InvariantCulture);
 }
@@ -21,6 +23,7 @@ public record PickupSlot(DateTime Utc, string Label)
 public interface IPickupSlotService
 {
     IReadOnlyList<PickupSlot> GetAvailableSlots();
+    IReadOnlyList<PickupSlot> GetAvailableSlots(IReadOnlyDictionary<DateTime, int> activeCounts);
     bool IsValid(DateTime utc);
     DateTime ToLocal(DateTime utc);
 }
@@ -39,7 +42,10 @@ public class PickupSlotService(IOptions<ShopOptions> options) : IPickupSlotServi
     public DateTime ToLocal(DateTime utc) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), _tz);
 
-    public IReadOnlyList<PickupSlot> GetAvailableSlots()
+    public IReadOnlyList<PickupSlot> GetAvailableSlots() =>
+        GetAvailableSlots(new Dictionary<DateTime, int>());
+
+    public IReadOnlyList<PickupSlot> GetAvailableSlots(IReadOnlyDictionary<DateTime, int> activeCounts)
     {
         var step = Math.Max(1, _o.SlotMinutes);
         var nowLocal = ToLocal(DateTime.UtcNow);
@@ -58,7 +64,18 @@ public class PickupSlotService(IOptions<ShopOptions> options) : IPickupSlotServi
         while (t < close)
         {
             var utc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(t, DateTimeKind.Unspecified), _tz);
-            slots.Add(new PickupSlot(utc, t.ToString("h:mm tt", CultureInfo.InvariantCulture)));
+            activeCounts.TryGetValue(utc, out var count);
+
+            var isBusy = count >= _o.BusySlotThreshold;
+            var isFull = count >= _o.SlotHardCap;
+
+            slots.Add(new PickupSlot(
+                utc,
+                t.ToString("h:mm tt", CultureInfo.InvariantCulture),
+                count,
+                isBusy,
+                isFull));
+
             t = t.AddMinutes(step);
         }
         return slots;

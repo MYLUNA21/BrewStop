@@ -1,0 +1,6 @@
+﻿@model (int OrderId, int? Ahead)
+<p data-queue-ahead="@Model.OrderId" aria-live="polite"
+   class="mt-4 @(Model.Ahead is null ? "hidden" : "inline-flex") items-center gap-2 rounded-full border border-caramel/30 bg-caramel/10 px-3 py-1 text-xs font-semibold text-caramel">
+    <i class="fa-solid fa-people-line" aria-hidden="true"></i>
+    <span>Orders ahead of yours: <span data-queue-count class="font-bold text-cream">@(Model.Ahead ?? 0)</span></span>
+</p>

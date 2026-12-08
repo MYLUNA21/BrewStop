@@ -1,7 +1,12 @@
 ﻿@model BrewStop.Models.CheckoutViewModel
 @inject BrewStop.Services.IPickupSlotService PickupSlots
+@inject BrewStop.Services.IQueueService Queue
 @{
     ViewData["Title"] = "Checkout";
+
+    var slotLoad = await Queue.GetSlotLoadAsync();
+    var busyAt = Queue.BusyThreshold;
+    var hardCap = Queue.HardCap;
 
     var methods = (ViewData["Methods"] as IReadOnlyList<string>) ?? Array.Empty<string>();
     var chosen = ViewData["MethodChosen"] is true;
@@ -107,16 +112,38 @@
 
                         <div class="mt-5">
                             <span class="@label">Time <span class="font-normal normal-case text-neutral-400">(10-minute slots)</span></span>
+                            <p class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-400">
+                                <span class="inline-flex items-center gap-1.5"><span class="rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-bold uppercase text-black">Busy</span>@busyAt+ orders booked</span>
+                                <span class="inline-flex items-center gap-1.5"><span class="rounded-full bg-red-500 px-1.5 py-px text-[9px] font-bold uppercase text-white">Full</span>not available</span>
+                            </p>
                             @foreach (var g in slotGroups)
                             {
                                 <div data-slot-date="@g.Key.ToString("yyyy-MM-dd")"
-                                     class="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-4 @(g.Key == activeDate ? "" : "hidden")">
+                                     class="grid max-h-60 grid-cols-3 gap-2 overflow-y-auto pr-1 pt-2 sm:grid-cols-4 @(g.Key == activeDate ? "" : "hidden")">
                                     @foreach (var s in g)
                                     {
-                                        <label class="cursor-pointer">
-                                            <input asp-for="Input.PickupSlot" id="slot-@(slotIndex++)" type="radio" value="@s.Value" class="peer sr-only" />
-                                            <span class="@chip">@s.Label</span>
-                                        </label>
+                                        var load = slotLoad.GetValueOrDefault(s.Utc);
+                                        var isFull = load >= hardCap;
+                                        var isBusy = !isFull && load >= busyAt;
+
+                                        if (isFull)
+                                        {
+                                            <span class="relative block cursor-not-allowed" aria-disabled="true" title="This slot is full">
+                                                <span class="@chip line-through opacity-40 hover:!border-white/10">@s.Label</span>
+                                                <span class="pointer-events-none absolute -right-1 -top-2 rounded-full bg-red-500 px-1.5 py-px text-[9px] font-bold uppercase leading-tight text-white">Full</span>
+                                            </span>
+                                        }
+                                        else
+                                        {
+                                            <label class="relative cursor-pointer">
+                                                <input asp-for="Input.PickupSlot" id="slot-@(slotIndex++)" type="radio" value="@s.Value" class="peer sr-only" />
+                                                <span class="@chip">@s.Label</span>
+                                                @if (isBusy)
+                                                {
+                                                    <span class="pointer-events-none absolute -right-1 -top-2 rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-bold uppercase leading-tight text-black" title="@load orders booked for this slot">Busy</span>
+                                                }
+                                            </label>
+                                        }
                                     }
                                 </div>
                             }
@@ -199,8 +226,19 @@
                 <!-- Special instructions -->
                 <section class="@cardCls">
                     <h2 class="@h2">Special Instructions</h2>
+
+                    <div id="note-chips" role="group" aria-label="Quick note presets" class="mt-4 flex flex-wrap gap-2">
+                        @foreach (var tag in new[] { "Less ice", "Extra hot", "No sugar", "Separate straw", "Oat milk swap" })
+                        {
+                            <button type="button" data-note-chip="@tag" aria-pressed="false"
+                                    class="rounded-full border border-white/15 bg-espresso px-3 py-1.5 text-xs font-semibold text-cream transition hover:border-caramel focus:outline-none focus-visible:ring-2 focus-visible:ring-caramel aria-pressed:border-caramel aria-pressed:bg-caramel aria-pressed:text-espresso disabled:cursor-not-allowed disabled:opacity-40">
+                                @tag
+                            </button>
+                        }
+                    </div>
+
                     <label asp-for="Input.Note" class="sr-only">Note for the barista</label>
-                    <textarea asp-for="Input.Note" rows="3" maxlength="200" placeholder="Optional note for the barista, e.g. less ice, please" class="@field mt-4"></textarea>
+                    <textarea asp-for="Input.Note" rows="3" maxlength="200" placeholder="Optional note for the barista, e.g. less ice, please" class="@field mt-3"></textarea>
                     <div class="mt-1 flex items-start justify-between gap-3">
                         <span asp-validation-for="Input.Note" class="block text-sm text-red-300"></span>
                         <span class="ml-auto shrink-0 text-xs text-neutral-400"><span id="note-count">0</span>/200</span>
@@ -288,7 +326,7 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
     <script>
-        (function () {
+        (function() {
             var form = document.getElementById('checkout-form');
             var btn = document.getElementById('place-btn');
             var spin = document.getElementById('place-spin');
@@ -310,9 +348,9 @@
             var pchange = document.getElementById('pay-change');
             var picon = document.getElementById('pay-icon');
 
-            if (!CHOSEN) radios.forEach(function (r) { r.checked = false; });
+            if (!CHOSEN) radios.forEach(function(r) { r.checked = false; });
 
-            function selected() { return radios.filter(function (r) { return r.checked; })[0] || null; }
+            function selected() { return radios.filter(function(r) { return r.checked; })[0] || null; }
 
             function setOpen(open) {
                 panel.style.gridTemplateRows = open ? '1fr' : '0fr';
@@ -323,11 +361,11 @@
 
             function renderMethod() {
                 var r = selected();
-                radios.forEach(function (x) {
+                radios.forEach(function(x) {
                     var dot = x.parentElement.querySelector('[data-dot]');
                     if (dot) dot.classList.toggle('hidden', !x.checked);
                 });
-                infos.forEach(function (i) { i.classList.toggle('hidden', !r || i.dataset.payInfo !== r.dataset.method); });
+                infos.forEach(function(i) { i.classList.toggle('hidden', !r || i.dataset.payInfo !== r.dataset.method); });
                 if (r) {
                     ptitle.textContent = 'Payment Method';
                     psub.textContent = r.dataset.label;
@@ -341,11 +379,11 @@
                 }
             }
 
-            toggle.addEventListener('click', function () { setOpen(toggle.getAttribute('aria-expanded') !== 'true'); });
-            radios.forEach(function (r) {
-                r.addEventListener('change', function () {
+            toggle.addEventListener('click', function() { setOpen(toggle.getAttribute('aria-expanded') !== 'true'); });
+            radios.forEach(function(r) {
+                r.addEventListener('change', function() {
                     renderMethod();
-                    setTimeout(function () { setOpen(false); }, 250);
+                    setTimeout(function() { setOpen(false); }, 250);
                     refresh();
                 });
             });
@@ -357,19 +395,19 @@
             var groups = [].slice.call(document.querySelectorAll('[data-slot-date]'));
             var empty = document.getElementById('slot-empty');
             if (dateInput) {
-                dateInput.addEventListener('change', function () {
+                dateInput.addEventListener('change', function() {
                     var any = false;
-                    groups.forEach(function (g) {
+                    groups.forEach(function(g) {
                         var show = g.dataset.slotDate === dateInput.value;
                         g.classList.toggle('hidden', !show);
                         if (show) any = true;
-                        else g.querySelectorAll('input').forEach(function (i) { i.checked = false; });
+                        else g.querySelectorAll('input').forEach(function(i) { i.checked = false; });
                     });
                     empty.classList.toggle('hidden', any);
                     refresh();
                 });
             }
-            form.querySelectorAll('input[name="Input.PickupSlot"]').forEach(function (r) { r.addEventListener('change', refresh); });
+            form.querySelectorAll('input[name="Input.PickupSlot"]').forEach(function(r) { r.addEventListener('change', refresh); });
 
             /* ---------- Promo (read-only preview; server re-validates on submit) ---------- */
             var promo = document.getElementById('Input_PromoCode');
@@ -393,7 +431,7 @@
             }
 
             promo.addEventListener('input', clearPromo);
-            applyBtn.addEventListener('click', function () {
+            applyBtn.addEventListener('click', function() {
                 var code = promo.value.trim();
                 if (!code) { clearPromo(); showMsg('Enter a promo code.', false); return; }
                 var token = form.querySelector('input[name="__RequestVerificationToken"]');
@@ -406,8 +444,8 @@
                     },
                     body: 'code=' + encodeURIComponent(code)
                 })
-                    .then(function (res) { if (!res.ok) throw new Error(); return res.json(); })
-                    .then(function (d) {
+                    .then(function(res) { if (!res.ok) throw new Error(); return res.json(); })
+                    .then(function(d) {
                         if (d.ok) {
                             rowLabel.textContent = 'Promo ' + d.code;
                             rowValue.textContent = '\u2212\u20B1' + fmt(d.discount);
@@ -419,14 +457,50 @@
                             showMsg(d.message, false);
                         }
                     })
-                    .catch(function () { clearPromo(); showMsg('Could not check the promo code. Please try again.', false); })
-                    .then(function () { applyBtn.disabled = false; });
+                    .catch(function() { clearPromo(); showMsg('Could not check the promo code. Please try again.', false); })
+                    .then(function() { applyBtn.disabled = false; });
             });
 
-            /* ---------- Note counter ---------- */
+            /* ---------- Note counter + quick-note chips ---------- */
             var note = document.getElementById('Input_Note');
             var cnt = document.getElementById('note-count');
-            function count() { cnt.textContent = note.value.length; }
+            var NOTE_MAX = 200;
+            var chips = [].slice.call(document.querySelectorAll('[data-note-chip]'));
+
+            function tokens() {
+                return note.value.split(',').map(function(t) { return t.trim().toLowerCase(); }).filter(Boolean);
+            }
+            function base() { return note.value.trim().replace(/[,\s]+$/, ''); }
+            function withTag(tag) { var b = base(); return b ? b + ', ' + tag : tag; }
+
+            function count() {
+                var len = note.value.length;
+                cnt.textContent = len;
+                var counter = cnt.parentElement;
+                counter.classList.toggle('text-red-300', len >= NOTE_MAX);
+                counter.classList.toggle('text-neutral-400', len < NOTE_MAX);
+
+                var have = tokens();
+                chips.forEach(function(c) {
+                    var tag = c.dataset.noteChip;
+                    var on = have.indexOf(tag.toLowerCase()) !== -1;
+                    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+                    c.disabled = !on && withTag(tag).length > NOTE_MAX;
+                });
+            }
+
+            chips.forEach(function(c) {
+                c.addEventListener('click', function() {
+                    var tag = c.dataset.noteChip;
+                    if (tokens().indexOf(tag.toLowerCase()) !== -1) return;
+                    var next = withTag(tag);
+                    if (next.length > NOTE_MAX) return;
+                    note.value = next;
+                    note.dispatchEvent(new Event('input', { bubbles: true }));
+                    note.focus();
+                });
+            });
+
             note.addEventListener('input', count);
             count();
 
@@ -441,7 +515,7 @@
             terms.addEventListener('change', refresh);
             refresh();
 
-            form.addEventListener('submit', function (e) {
+            form.addEventListener('submit', function(e) {
                 if (locked || !valid()) { e.preventDefault(); return; }
                 if (window.jQuery && jQuery.fn.valid && !jQuery(form).valid()) return;
                 locked = true;
@@ -450,7 +524,7 @@
                 document.getElementById('place-label').textContent = 'Placing order\u2026';
             });
 
-            window.addEventListener('pageshow', function (e) {
+            window.addEventListener('pageshow', function(e) {
                 if (e.persisted) {
                     locked = false;
                     spin.classList.add('hidden');

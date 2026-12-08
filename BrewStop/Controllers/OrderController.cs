@@ -9,10 +9,22 @@ using Microsoft.EntityFrameworkCore;
 namespace BrewStop.Controllers;
 
 [Authorize(Policy = "CustomerOnly")]
-public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAuditService audit, ICartService cart) : Controller
+public class OrderController(
+    ApplicationDbContext db,
+    IQrTokenService qr,
+    IAuditService audit,
+    ICartService cart,
+    IInventoryService inventory,
+    IQueueService queue) : Controller
 {
     private const int PastPageSize = 10;
     private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+    private async Task<int?> AheadOfAsync(int orderId)
+    {
+        var map = await queue.GetAheadAsync(new[] { orderId }, HttpContext.RequestAborted);
+        return map.TryGetValue(orderId, out var n) ? n : null;
+    }
 
     [HttpGet]
     public async Task<IActionResult> Index(int page = 1)
@@ -47,6 +59,7 @@ public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAudit
         ViewBag.PastPage = page;
         ViewBag.PastTotalPages = totalPages;
         ViewBag.PastTotalCount = pastTotal;
+        ViewData["QueueAhead"] = await queue.GetAheadAsync(active.Select(o => o.Id), HttpContext.RequestAborted);
         return View(past);
     }
 
@@ -68,6 +81,7 @@ public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAudit
                 .Where(r => r.UserId == UserId && r.OrderId == order.Id)
                 .ToDictionaryAsync(r => r.MenuItemId);
 
+        ViewData["QueueAhead"] = await AheadOfAsync(order.Id);
         return View(order);
     }
 
@@ -88,6 +102,7 @@ public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAudit
         if (order is null) return NotFound();
 
         ViewBag.QrToken = await QrFor(order);
+        ViewData["QueueAhead"] = await AheadOfAsync(order.Id);
         return View(order);
     }
 
@@ -134,6 +149,8 @@ public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAudit
         await db.SaveChangesAsync();
         await tx.CommitAsync();
 
+        await queue.BroadcastAsync();
+
         TempData["Success"] = "Your order was cancelled.";
         return RedirectToAction(nameof(Index));
     }
@@ -165,33 +182,111 @@ public class OrderController(ApplicationDbContext db, IQrTokenService qr, IAudit
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Reorder(int id)
     {
+        var ct = HttpContext.RequestAborted;
+
         var order = await db.Orders.AsNoTracking()
             .Include(o => o.Items).ThenInclude(i => i.AddOns)
-            .FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId);
+            .FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
 
         if (order is null) return NotFound();
 
-        var sizes = await db.ItemSizes.AsNoTracking().Where(s => s.IsActive).ToListAsync();
+        var itemIds = order.Items.Select(i => i.MenuItemId).Distinct().ToList();
+        var menu = await db.MenuItems.AsNoTracking()
+            .Include(m => m.Category)
+            .Where(m => itemIds.Contains(m.Id))
+            .ToDictionaryAsync(m => m.Id, ct);
+        var stock = await inventory.GetStockAsync(itemIds, ct);
+        var sizes = await db.ItemSizes.AsNoTracking().Where(s => s.IsActive).ToListAsync(ct);
+        var addOns = await db.AddOns.AsNoTracking().Where(a => a.IsActive).ToDictionaryAsync(a => a.Id, ct);
+
+        var inCart = (await cart.GetAsync()).Lines
+            .GroupBy(l => l.MenuItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+
         var added = 0;
         var skipped = new List<string>();
+        var adjusted = new List<string>();
 
         foreach (var i in order.Items)
         {
-            int? sizeId = null;
-            if (i.SizeName is not null)
+            if (!menu.TryGetValue(i.MenuItemId, out var item))
             {
-                sizeId = sizes.FirstOrDefault(s => s.Name == i.SizeName)?.Id;
-                if (sizeId is null) { skipped.Add(i.ItemName); continue; }
+                skipped.Add($"{i.ItemName} (no longer on the menu)");
+                continue;
             }
 
-            var (ok, _) = await cart.AddAsync(i.MenuItemId, sizeId, i.AddOns.Select(a => a.AddOnId), i.Quantity);
-            if (ok) added++; else skipped.Add(i.ItemName);
+            var available = stock.GetValueOrDefault(item.Id);
+            if (available <= 0)
+            {
+                skipped.Add($"{i.ItemName} (sold out)");
+                continue;
+            }
+
+            var left = available - inCart.GetValueOrDefault(item.Id);
+            if (left <= 0)
+            {
+                skipped.Add($"{i.ItemName} (all remaining stock is already in your cart)");
+                continue;
+            }
+
+            var group = item.Category.Group;
+
+            ItemSize? size = null;
+            if (string.Equals(group, "Drinks", StringComparison.OrdinalIgnoreCase))
+            {
+                size = sizes.FirstOrDefault(s => s.Name == i.SizeName);
+                if (size is null)
+                {
+                    skipped.Add($"{i.ItemName} (size unavailable)");
+                    continue;
+                }
+            }
+
+            var keep = new List<AddOn>();
+            var dropped = new List<string>();
+            foreach (var a in i.AddOns)
+            {
+                if (addOns.TryGetValue(a.AddOnId, out var live)
+                    && string.Equals(live.Group, group, StringComparison.OrdinalIgnoreCase))
+                    keep.Add(live);
+                else
+                    dropped.Add(a.Name);
+            }
+
+            var qty = Math.Min(i.Quantity, Math.Min(left, CartService.MaxQuantity));
+
+            var (ok, error) = await cart.AddAsync(item.Id, size?.Id, keep.Select(a => a.Id), qty);
+            if (!ok)
+            {
+                skipped.Add($"{i.ItemName} ({error?.TrimEnd('.')})");
+                continue;
+            }
+
+            inCart[item.Id] = inCart.GetValueOrDefault(item.Id) + qty;
+            added++;
+
+            if (qty < i.Quantity)
+                adjusted.Add($"{i.ItemName} quantity reduced to {qty}");
+            if (dropped.Count > 0)
+                adjusted.Add($"{i.ItemName} without {string.Join(", ", dropped)}");
+
+            var livePrice = item.Price + (size?.PriceDelta ?? 0m) + keep.Sum(a => a.Price);
+            if (livePrice != i.UnitPrice)
+                adjusted.Add($"{i.ItemName} now \u20B1{livePrice:N2} (was \u20B1{i.UnitPrice:N2})");
         }
 
-        await audit.LogAsync(UserId, "OrderReordered", $"OrderId={id}; Added={added}; Skipped={skipped.Count}");
+        await audit.LogAsync(UserId, "OrderReordered",
+            $"OrderId={id}; Added={added}; Skipped={skipped.Count}; Adjusted={adjusted.Count}");
 
-        if (skipped.Count > 0)
-            TempData["Warning"] = "Skipped (out of stock or unavailable): " + string.Join(", ", skipped.Distinct()) + ".";
+        var notes = new List<string>();
+        if (skipped.Count > 0) notes.Add("Skipped: " + string.Join("; ", skipped) + ".");
+        if (adjusted.Count > 0) notes.Add("Adjusted: " + string.Join("; ", adjusted) + ".");
+        if (notes.Count > 0)
+        {
+            var warning = string.Join(" ", notes);
+            TempData["Warning"] = warning.Length > 700 ? warning[..697] + "..." : warning;
+        }
+
         if (added > 0)
             TempData["Success"] = $"{added} item(s) from order #{id} added to your cart.";
 

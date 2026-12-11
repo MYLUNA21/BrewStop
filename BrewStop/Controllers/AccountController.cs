@@ -316,6 +316,8 @@ public class AccountController(
 
         if (string.Equals(error, "google", StringComparison.OrdinalIgnoreCase))
             ModelState.AddModelError(string.Empty, "Your Google sign-in session expired. Please try again.");
+        else if (string.Equals(error, "google-unavailable", StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError(string.Empty, "Google sign-in is not available right now. Please use your campus email.");
 
         return View(new LoginViewModel { ReturnUrl = returnUrl });
     }
@@ -382,11 +384,25 @@ public class AccountController(
                 new { returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null })!
             : target);
 
+    // Real Google OAuth is registered in Program.cs only when ClientId AND ClientSecret are set
+    private bool GoogleConfigured =>
+        !string.IsNullOrWhiteSpace(config["Authentication:Google:ClientId"]) &&
+        !string.IsNullOrWhiteSpace(config["Authentication:Google:ClientSecret"]);
+
     [HttpPost, AllowAnonymous]
-    public IActionResult ExternalLogin(string provider, string? returnUrl = null)
+    public async Task<IActionResult> ExternalLogin(string provider, string? returnUrl = null)
     {
         if (!string.Equals(provider, GoogleDefaults.AuthenticationScheme, StringComparison.OrdinalIgnoreCase))
             return BadRequest();
+
+        // No Google handler registered: never call Challenge() (it would throw a 500)
+        var schemes = await signIn.GetExternalAuthenticationSchemesAsync();
+        if (!schemes.Any(s => s.Name == GoogleDefaults.AuthenticationScheme))
+            return RedirectToAction(nameof(Login), new
+            {
+                returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null,
+                error = "google-unavailable"
+            });
 
         var redirectUrl = Url.Action(nameof(ExternalLoginCallback), "Account",
             new { returnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null });
@@ -397,8 +413,6 @@ public class AccountController(
     [HttpGet, AllowAnonymous]
     public async Task<IActionResult> ExternalLoginCallback(string? returnUrl = null, string? remoteError = null)
     {
-        var target = Url.IsLocalUrl(returnUrl) ? returnUrl! : "/Menu";
-
         IActionResult Fail(string message)
         {
             ModelState.AddModelError(string.Empty, message);
@@ -415,6 +429,68 @@ public class AccountController(
         if (info is null)
             return Fail("Google sign-in session expired. Please try again.");
 
+        return await CompleteExternalSignInAsync(info, returnUrl, source: "GoogleOAuth");
+    }
+
+    // ===================== Development-only mock Google sign-in (TC-13 without real OAuth credentials) =====================
+    private const string DevMockDefaultEmail = "newstudent@gmail.com";
+
+    [HttpPost, AllowAnonymous, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DevMockGoogleLogin(string? mockEmail = null, string? returnUrl = null)
+    {
+        // Hard gate: unreachable in Production/Staging, and disabled whenever real Google OAuth is configured
+        if (!env.IsDevelopment() || GoogleConfigured)
+            return NotFound();
+
+        IActionResult Fail(string message)
+        {
+            ModelState.AddModelError(string.Empty, message);
+            return View("Login", new LoginViewModel { ReturnUrl = returnUrl });
+        }
+
+        var emailAddr = string.IsNullOrWhiteSpace(mockEmail) ? DevMockDefaultEmail : mockEmail.Trim();
+        if (emailAddr.Length > 256 ||
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(emailAddr))
+            return Fail("Dev mock: enter a valid email address.");
+
+        // The mock must never become a password-less backdoor into staff accounts
+        var existing = await users.FindByEmailAsync(emailAddr);
+        if (existing is not null &&
+            (existing.IsDeleted ||
+             await users.IsInRoleAsync(existing, AppRoles.Admin) ||
+             await users.IsInRoleAsync(existing, AppRoles.Barista)))
+            return Fail("Dev mock Google sign-in is only for Student/Faculty accounts.");
+
+        // Deterministic fake Google "sub" so repeat runs exercise the already-linked path
+        var providerKey = "DEVMOCK-" + Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(emailAddr.ToUpperInvariant())))[..16];
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, providerKey),
+            new Claim(ClaimTypes.Email, emailAddr),
+            new Claim(ClaimTypes.Name, emailAddr.Split('@')[0]),
+            new Claim("urn:google:verified_email", "true")
+        }, "DevMockGoogle"));
+
+        var info = new ExternalLoginInfo(principal, GoogleDefaults.AuthenticationScheme, providerKey,
+            GoogleDefaults.DisplayName);
+
+        log.LogWarning("DEV MOCK Google sign-in used for {Email} (Development only, no real OAuth call)", emailAddr);
+        return await CompleteExternalSignInAsync(info, returnUrl, source: "DevMockGoogle");
+    }
+
+    // Shared by the real Google callback and the Development mock: link/create user, sign in, onboard CampusId
+    private async Task<IActionResult> CompleteExternalSignInAsync(ExternalLoginInfo info, string? returnUrl, string source)
+    {
+        var target = Url.IsLocalUrl(returnUrl) ? returnUrl! : "/Menu";
+
+        IActionResult Fail(string message)
+        {
+            ModelState.AddModelError(string.Empty, message);
+            return View("Login", new LoginViewModel { ReturnUrl = returnUrl });
+        }
+
         // 1) Already linked
         var result = await signIn.ExternalLoginSignInAsync(
             info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: true);
@@ -425,7 +501,7 @@ public class AccountController(
             if (linked is null)
                 return ClientRedirect(target);
 
-            await audit.LogAsync(linked.Id, "ExternalLogin", $"Provider={info.LoginProvider}");
+            await audit.LogAsync(linked.Id, "ExternalLogin", $"Provider={info.LoginProvider}; Source={source}");
             return RedirectAfterExternal(linked, returnUrl, target);
         }
 
@@ -467,8 +543,8 @@ public class AccountController(
             }
 
             await users.AddToRoleAsync(user, AppRoles.Student);
-            await audit.LogAsync(user.Id, "RoleAssigned", $"Role={AppRoles.Student}; Source=GoogleOAuth");
-            await audit.LogAsync(user.Id, "UserRegistered", $"Provider={info.LoginProvider}; Source=GoogleOAuth");
+            await audit.LogAsync(user.Id, "RoleAssigned", $"Role={AppRoles.Student}; Source={source}");
+            await audit.LogAsync(user.Id, "UserRegistered", $"Provider={info.LoginProvider}; Source={source}");
         }
         else
         {
@@ -499,12 +575,12 @@ public class AccountController(
                     emailAddr, string.Join("; ", add.Errors.Select(e => e.Description)));
                 return Fail("Could not link your Google account.");
             }
-            await audit.LogAsync(user.Id, "ExternalLoginLinked", $"Provider={info.LoginProvider}");
+            await audit.LogAsync(user.Id, "ExternalLoginLinked", $"Provider={info.LoginProvider}; Source={source}");
         }
 
         await signIn.SignInAsync(user, isPersistent: false, info.LoginProvider);
         await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-        await audit.LogAsync(user.Id, "ExternalLogin", $"Provider={info.LoginProvider}");
+        await audit.LogAsync(user.Id, "ExternalLogin", $"Provider={info.LoginProvider}; Source={source}");
 
         return RedirectAfterExternal(user, returnUrl, target);
     }

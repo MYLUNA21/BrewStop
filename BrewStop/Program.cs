@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 
@@ -17,6 +18,15 @@ if (string.IsNullOrWhiteSpace(connectionString))
 {
     throw new InvalidOperationException(
         "ConnectionStrings:DefaultConnection is not configured (use user-secrets / env var ConnectionStrings__DefaultConnection).");
+}
+
+// Zero-config local MySQL (Development only): when the configured password is empty, probe common
+// local root passwords so testers on MySQL Workbench/Installer don't have to edit appsettings.json.
+// A non-empty password (e.g. from secrets.json) is used as-is and never probed.
+if (builder.Environment.IsDevelopment())
+{
+    connectionString = await ResolveDevMySqlConnectionStringAsync(connectionString);
+    builder.Configuration["ConnectionStrings:DefaultConnection"] = connectionString;
 }
 
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
@@ -148,7 +158,8 @@ builder.Services.AddRateLimiter(o =>
          || c.Request.Path.StartsWithSegments("/Account/Register", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/VerifyEmail", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/ResendVerificationCode", StringComparison.OrdinalIgnoreCase)
-         || c.Request.Path.StartsWithSegments("/Account/ExternalLogin", StringComparison.OrdinalIgnoreCase));
+         || c.Request.Path.StartsWithSegments("/Account/ExternalLogin", StringComparison.OrdinalIgnoreCase)
+         || c.Request.Path.StartsWithSegments("/Account/DevMockGoogleLogin", StringComparison.OrdinalIgnoreCase));
 
     static bool IsScan(HttpContext c) => HttpMethods.IsPost(c.Request.Method)
         && c.Request.Path.StartsWithSegments("/api/barista/scan", StringComparison.OrdinalIgnoreCase);
@@ -219,6 +230,12 @@ if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
+}
+else if (string.IsNullOrWhiteSpace(googleClientId) || string.IsNullOrWhiteSpace(googleClientSecret))
+{
+    app.Logger.LogWarning(
+        "Google OAuth ClientId/ClientSecret not configured: 'Continue with Google' uses the DEVELOPMENT mock " +
+        "(/Account/DevMockGoogleLogin). This mock is disabled outside Development.");
 }
 
 app.UseHttpsRedirection();
@@ -302,3 +319,72 @@ using (var scope = app.Services.CreateScope())
 
 await DbInitializer.SeedAsync(app.Services);
 app.Run();
+
+// ===================== Development-only MySQL password auto-fallback =====================
+static async Task<string> ResolveDevMySqlConnectionStringAsync(string configured)
+{
+    MySqlConnectionStringBuilder csb;
+    try
+    {
+        csb = new MySqlConnectionStringBuilder(configured);
+    }
+    catch (ArgumentException)
+    {
+        return configured;   // Unparseable: let EF Core report the real error
+    }
+
+    // secrets.json / env var supplied a password: trust it, never probe
+    if (!string.IsNullOrEmpty(csb.Password))
+        return configured;
+
+    // Probe the server only (no Database), so a fresh install without "menudb" still matches;
+    // MigrateAsync creates the database afterwards.
+    var probe = new MySqlConnectionStringBuilder(csb.ConnectionString)
+    {
+        Database = string.Empty,
+        ConnectionTimeout = 3,
+        Pooling = false,
+        AllowPublicKeyRetrieval = true   // MySQL 8 caching_sha2_password on localhost without SSL
+    };
+
+    // "" first = the configured connection string exactly as written (XAMPP default)
+    string[] candidates = ["", "root", "1234", "12345", "admin", "password"];
+
+    foreach (var candidate in candidates)
+    {
+        probe.Password = candidate;
+        try
+        {
+            await using var conn = new MySqlConnection(probe.ConnectionString);
+            await conn.OpenAsync();
+
+            if (candidate.Length == 0)
+                return configured;
+
+            csb.Password = candidate;
+            csb.AllowPublicKeyRetrieval = true;
+            Console.WriteLine(
+                $"[BrewStop:Dev] MySQL rejected the empty password; connected as '{csb.UserID}' using the common local " +
+                $"password '{candidate}'. Set ConnectionStrings:DefaultConnection in User Secrets to override.");
+            return csb.ConnectionString;
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.AccessDenied)
+        {
+            // Wrong password: try the next candidate
+        }
+        catch (MySqlException ex)
+        {
+            // Server unreachable / other error: probing more passwords won't help
+            Console.WriteLine(
+                $"[BrewStop:Dev] MySQL password probe stopped ({ex.ErrorCode}): {ex.Message}. " +
+                "Is MySQL running on the configured Server/Port?");
+            return configured;
+        }
+    }
+
+    Console.WriteLine(
+        "[BrewStop:Dev] No common local MySQL password worked (tried: empty, root, 1234, 12345, admin, password). " +
+        "Run: dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" " +
+        "\"Server=localhost;Port=3306;Database=menudb;User=root;Password=YOUR_PASSWORD;\"");
+    return configured;
+}

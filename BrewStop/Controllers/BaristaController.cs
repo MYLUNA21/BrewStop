@@ -1,11 +1,9 @@
 ﻿using System.Security.Claims;
 using BrewStop.Data;
-using BrewStop.Hubs;
 using BrewStop.Models;
 using BrewStop.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 
 namespace BrewStop.Controllers;
@@ -16,7 +14,6 @@ public class BaristaController(
     ApplicationDbContext db,
     IQrTokenService qr,
     IAuditService audit,
-    IHubContext<OrderHub> hub,
     IPickupSlotService slots,
     ICustomerNotifier notifier) : Controller
 {
@@ -155,10 +152,7 @@ public class BaristaController(
         }
 
         await audit.LogAsync(UserId, "OrderStatusChanged", $"OrderId={id}; {from}->{to}");
-        await hub.Clients.Group($"user:{order.UserId}")
-            .SendAsync("OrderStatusChanged", new { orderId = id, status = to.ToString() });
         await notifier.OrderStatusAsync(id, order.UserId, to);
-        await hub.Clients.Group("staff").SendAsync("QueueChanged");
 
         TempData["Success"] = to == OrderStatus.Preparing
             ? $"Order #{id} accepted and now Preparing."
@@ -183,11 +177,8 @@ public class BaristaController(
                 .Where(o => o.Id == orderId.Value).Select(o => o.UserId).FirstOrDefaultAsync();
             if (ownerId is not null)
             {
-                await hub.Clients.Group($"user:{ownerId}")
-                    .SendAsync("OrderStatusChanged", new { orderId = orderId.Value, status = nameof(OrderStatus.Claimed) });
                 await notifier.OrderStatusAsync(orderId.Value, ownerId, OrderStatus.Claimed);
             }
-            await hub.Clients.Group("staff").SendAsync("QueueChanged");
 
             TempData["Success"] = $"Order #{orderId.Value} claimed. Collect payment at the counter.";
         }

@@ -208,6 +208,7 @@ public class CheckoutController(
 
         await tx.CommitAsync(ct);
         cart.Clear();
+        await queue.BroadcastAsync(ct);
 
         log.LogInformation("Order {OrderId} placed by {UserId}, total {Total}", order.Id, userId, order.Total);
 

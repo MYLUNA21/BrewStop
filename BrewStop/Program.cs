@@ -51,6 +51,8 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
     .AddEntityFrameworkStores<ApplicationDbContext>()
     .AddDefaultTokenProviders();
 
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
+
 var googleClientId = builder.Configuration["Authentication:Google:ClientId"];
 var googleClientSecret = builder.Configuration["Authentication:Google:ClientSecret"];
 
@@ -158,6 +160,8 @@ builder.Services.AddRateLimiter(o =>
          || c.Request.Path.StartsWithSegments("/Account/Register", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/VerifyEmail", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/ResendVerificationCode", StringComparison.OrdinalIgnoreCase)
+         || c.Request.Path.StartsWithSegments("/Account/ForgotPassword", StringComparison.OrdinalIgnoreCase)
+         || c.Request.Path.StartsWithSegments("/Account/ResetPassword", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/ExternalLogin", StringComparison.OrdinalIgnoreCase)
          || c.Request.Path.StartsWithSegments("/Account/DevMockGoogleLogin", StringComparison.OrdinalIgnoreCase));
 

@@ -20,7 +20,10 @@ public record ScanRequest(string? Token);
 [Produces("application/json")]
 [IgnoreAntiforgeryToken] // global AutoValidateAntiforgeryToken is for MVC forms only
 [Route("api")]
-public class BrewStopApiController(ApplicationDbContext db, IQrTokenService qr) : ControllerBase
+public class BrewStopApiController(
+    ApplicationDbContext db,
+    IQrTokenService qr,
+    ICustomerNotifier notifier) : ControllerBase
 {
     private string UserId => User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
@@ -105,7 +108,14 @@ public class BrewStopApiController(ApplicationDbContext db, IQrTokenService qr) 
         var (result, orderId) = await qr.ClaimAsync(token, UserId, ct);
 
         if (result == ScanResult.Ok)
+        {
+            var ownerId = await db.Orders.AsNoTracking()
+                .Where(o => o.Id == orderId)
+                .Select(o => o.UserId)
+                .FirstAsync(ct);
+            await notifier.OrderStatusAsync(orderId!.Value, ownerId, OrderStatus.Claimed, ct);
             return Ok(new { success = true, message = $"Order #{orderId} claimed.", orderId });
+        }
 
         var msg = result switch
         {

@@ -8,9 +8,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace BrewStop.Controllers.Admin;
 
+//Roles & URL Protection//
 [Authorize(Roles = AppRoles.Admin)]
 [Route("Admin")]
 public class AdminController(
@@ -21,7 +23,8 @@ public class AdminController(
     IPickupSlotService slots,
     IImageResolver images,
     ICustomerNotifier notifier,
-    ILoyaltyService loyalty) : Controller
+    ILoyaltyService loyalty,
+    IMemoryCache cache) : Controller
 {
     private const int CustomerPageSize = 15;
     private static readonly string[] CustomerFilters = ["all", "customers", "staff", "frequent", "locked", "deleted"];
@@ -541,6 +544,12 @@ public class AdminController(
         var user = await users.FindByIdAsync(id);
         if (user is null) return NotFound();
 
+        if (id == ActorId)
+        {
+            TempData["Error"] = "You cannot lock your own account.";
+            return RedirectToAction(nameof(CustomerDetails), new { id });
+        }
+
         var locked = user.LockoutEnd.HasValue && user.LockoutEnd > DateTimeOffset.UtcNow;
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -563,6 +572,8 @@ public class AdminController(
             TempData["Error"] = "Could not update the account lock.";
             return RedirectToAction(nameof(CustomerDetails), new { id });
         }
+
+        if (!locked) await users.UpdateSecurityStampAsync(user);
 
         audit.Add(ActorId, locked ? "UserUnlocked" : "UserLocked", $"UserId={id}; CampusId={user.CampusId}");
         await db.SaveChangesAsync(ct);
@@ -729,6 +740,7 @@ public class AdminController(
         };
         db.Promotions.Add(promo);
         await db.SaveChangesAsync(ct);
+        cache.Remove(CacheKeys.ActivePromos);
 
         await audit.LogAsync(ActorId, "PromotionCreated",
             $"PromotionId={promo.Id}; Code={promo.Code}; {promo.DiscountType}={promo.DiscountValue:0.00}; Expires={promo.ExpiryDate:yyyy-MM-dd}; MaxUses={promo.MaxUses?.ToString() ?? "none"}", ct);
@@ -749,6 +761,7 @@ public class AdminController(
         promo.IsActive = !promo.IsActive;
         audit.Add(ActorId, "PromotionToggled", $"PromotionId={id}; Code={promo.Code}; IsActive={promo.IsActive}");
         await db.SaveChangesAsync(ct);
+        cache.Remove(CacheKeys.ActivePromos);
 
         TempData["Success"] = $"{promo.Code} is now {(promo.IsActive ? "active" : "inactive")}.";
         return RedirectToAction(nameof(Promotions));

@@ -8,13 +8,27 @@ namespace BrewStop.Services;
 
 public interface IEmailService
 {
-    // true = handed to SMTP (or console mode when SMTP is not configured); false = SMTP failure
+    bool CanDeliver { get; }
+
+    // true = handed to SMTP (or console mode when Smtp:AllowConsoleFallback is enabled in Development); false = unconfigured or SMTP failure
     Task<bool> SendAsync(string to, string subject, string htmlBody);
 }
 
-// Sends via Gmail SMTP when Smtp:Email + Smtp:AppPassword are set; otherwise logs the email to the console.
-public class LoggingEmailService(IConfiguration config, ILogger<LoggingEmailService> logger) : IEmailService
+// Sends via Gmail SMTP when Smtp:Email + Smtp:AppPassword are set; falls back to console only when explicitly enabled in Development.
+public class LoggingEmailService(
+    IConfiguration config,
+    IHostEnvironment env,
+    ILogger<LoggingEmailService> logger) : IEmailService
 {
+    private bool HasSmtpCredentials =>
+        !string.IsNullOrWhiteSpace(config["Smtp:Email"]) &&
+        !string.IsNullOrWhiteSpace(config["Smtp:AppPassword"]);
+
+    private bool ConsoleFallbackAllowed =>
+        env.IsDevelopment() && config.GetValue<bool>("Smtp:AllowConsoleFallback");
+
+    public bool CanDeliver => HasSmtpCredentials || ConsoleFallbackAllowed;
+
     public async Task<bool> SendAsync(string to, string subject, string htmlBody)
     {
         var from = config["Smtp:Email"]?.Trim();
@@ -22,9 +36,15 @@ public class LoggingEmailService(IConfiguration config, ILogger<LoggingEmailServ
 
         if (string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(password))
         {
-            logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; email to {To} NOT sent (console mode)", to);
-            LogToConsole(to, subject, htmlBody);
-            return true;
+            if (ConsoleFallbackAllowed)
+            {
+                logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; logging email to {To} (Smtp:AllowConsoleFallback=true)", to);
+                LogToConsole(to, subject, htmlBody);
+                return true;
+            }
+
+            logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; refusing email delivery to {To}", to);
+            return false;
         }
 
         try
@@ -76,7 +96,6 @@ public class LoggingEmailService(IConfiguration config, ILogger<LoggingEmailServ
             logger.LogError(ex, "Unexpected email failure sending to {To}: {Subject}", to, subject);
         }
 
-        LogToConsole(to, subject, htmlBody);
         return false;
     }
 

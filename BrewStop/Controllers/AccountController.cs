@@ -30,6 +30,11 @@ public class AccountController(
     IMemoryCache cache,
     ILogger<AccountController> log) : Controller
 {
+    private const string EmailNotSetUp =
+        "Email delivery is not configured yet. Ask the admin to set Smtp:Email and Smtp:AppPassword (or enable Smtp:AllowConsoleFallback in Development).";
+    private const string EmailDeliveryFailed =
+        "We couldn't send the email right now. Check the address and try again in a moment.";
+
     // Register
     [HttpGet, AllowAnonymous]
     public IActionResult Register() => View(new RegisterViewModel());
@@ -42,6 +47,12 @@ public class AccountController(
         if (!await captcha.VerifyAsync(Request, "register", HttpContext.RequestAborted))
         {
             ModelState.AddModelError(string.Empty, "Captcha verification failed. Please try again.");
+            return View(m);
+        }
+
+        if (!email.CanDeliver)
+        {
+            ModelState.AddModelError(string.Empty, EmailNotSetUp);
             return View(m);
         }
 
@@ -88,8 +99,7 @@ public class AccountController(
         if (!await SendVerificationEmailAsync(pending))
         {
             cache.Remove(PendingKey(emailAddress));
-            ModelState.AddModelError(string.Empty,
-                "We couldn't send the verification email. Check the address and try again in a moment.");
+            ModelState.AddModelError(string.Empty, email.CanDeliver ? EmailDeliveryFailed : EmailNotSetUp);
             return View(m);
         }
 
@@ -223,11 +233,17 @@ public class AccountController(
     }
 
     [HttpPost, AllowAnonymous]
-    public async Task<IActionResult> ResendVerificationCode(string? email)
+    public async Task<IActionResult> ResendVerificationCode([FromForm(Name = "email")] string? emailAddress)
     {
-        if (string.IsNullOrWhiteSpace(email)) return RedirectToAction(nameof(Register));
+        if (string.IsNullOrWhiteSpace(emailAddress)) return RedirectToAction(nameof(Register));
 
-        var key = PendingKey(email);
+        if (!email.CanDeliver)
+        {
+            TempData["Error"] = EmailNotSetUp;
+            return RedirectToAction(nameof(VerifyEmail), new { email = emailAddress.Trim() });
+        }
+
+        var key = PendingKey(emailAddress);
         if (!cache.TryGetValue(key, out PendingRegistration? p) || p is null)
         {
             TempData["Error"] = "Your verification session expired. Please register again.";
@@ -246,7 +262,7 @@ public class AccountController(
         if (await SendVerificationEmailAsync(p))
             TempData["Success"] = "A new verification code has been sent.";
         else
-            TempData["Error"] = "We couldn't send the code. Please try again in a moment.";
+            TempData["Error"] = email.CanDeliver ? EmailDeliveryFailed : EmailNotSetUp;
 
         return RedirectToAction(nameof(VerifyEmail), new { email = p.Email });
     }
@@ -385,9 +401,7 @@ public class AccountController(
             : target);
 
     // Real Google OAuth is registered in Program.cs only when ClientId AND ClientSecret are set
-    private bool GoogleConfigured =>
-        !string.IsNullOrWhiteSpace(config["Authentication:Google:ClientId"]) &&
-        !string.IsNullOrWhiteSpace(config["Authentication:Google:ClientSecret"]);
+    private bool GoogleConfigured => GoogleAuthSettings.IsConfigured(config);
 
     [HttpPost, AllowAnonymous]
     public async Task<IActionResult> ExternalLogin(string provider, string? returnUrl = null)
@@ -438,8 +452,8 @@ public class AccountController(
     [HttpPost, AllowAnonymous, ValidateAntiForgeryToken]
     public async Task<IActionResult> DevMockGoogleLogin(string? mockEmail = null, string? returnUrl = null)
     {
-        // Hard gate: unreachable in Production/Staging, and disabled whenever real Google OAuth is configured
-        if (!env.IsDevelopment() || GoogleConfigured)
+        // Hard gate: unreachable outside Development, when real Google OAuth is configured, or without EnableDevMock=true
+        if (!GoogleAuthSettings.IsDevMockEnabled(config, env))
             return NotFound();
 
         IActionResult Fail(string message)
@@ -453,13 +467,18 @@ public class AccountController(
             !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(emailAddr))
             return Fail("Dev mock: enter a valid email address.");
 
-        // The mock must never become a password-less backdoor into staff accounts
+        // The mock must never become a password-less backdoor into existing accounts
         var existing = await users.FindByEmailAsync(emailAddr);
-        if (existing is not null &&
-            (existing.IsDeleted ||
-             await users.IsInRoleAsync(existing, AppRoles.Admin) ||
-             await users.IsInRoleAsync(existing, AppRoles.Barista)))
-            return Fail("Dev mock Google sign-in is only for Student/Faculty accounts.");
+        if (existing is not null)
+        {
+            if (existing.IsDeleted ||
+                await users.IsInRoleAsync(existing, AppRoles.Admin) ||
+                await users.IsInRoleAsync(existing, AppRoles.Barista))
+                return Fail("Dev mock Google sign-in is only for Student/Faculty accounts.");
+
+            if (await users.HasPasswordAsync(existing))
+                return Fail("This account already has a password. Sign in with your password instead of the dev mock.");
+        }
 
         // Deterministic fake Google "sub" so repeat runs exercise the already-linked path
         var providerKey = "DEVMOCK-" + Convert.ToHexString(
@@ -660,11 +679,13 @@ public class AccountController(
 
     private const int MaxResetAttempts = 5;
     private static readonly TimeSpan ResetCodeLifetime = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ResetRequestCooldown = TimeSpan.FromSeconds(45);
 
     private sealed class ResetCodeEntry
     {
         public string Code { get; init; } = "";
         public int Attempts { get; set; }
+        public DateTimeOffset IssuedAt { get; init; } = DateTimeOffset.UtcNow;
     }
 
     private string ResetKey(string emailAddress) => "pwreset:" + (users.NormalizeEmail(emailAddress.Trim()) ?? "");
@@ -675,7 +696,22 @@ public class AccountController(
     {
         if (!ModelState.IsValid) return View(m);
 
+        if (!email.CanDeliver)
+        {
+            ModelState.AddModelError(string.Empty, EmailNotSetUp);
+            return View(m);
+        }
+
         var emailAddress = m.Email.Trim();
+        var key = ResetKey(emailAddress);
+
+        // Throttle repeated reset requests for the same email to prevent inbox spam
+        if (cache.TryGetValue(key, out ResetCodeEntry? existing) && existing is not null &&
+            DateTimeOffset.UtcNow - existing.IssuedAt < ResetRequestCooldown)
+        {
+            return RedirectToAction(nameof(ResetPassword), new { email = emailAddress });
+        }
+
         var user = await users.FindByEmailAsync(emailAddress);
 
         if (user is null || user.IsDeleted || string.IsNullOrWhiteSpace(user.Email))
@@ -684,12 +720,19 @@ public class AccountController(
         }
         else
         {
-            var code = Random.Shared.Next(100000, 999999).ToString();
-            cache.Set(ResetKey(emailAddress), new ResetCodeEntry { Code = code }, ResetCodeLifetime);
+            var code = NewOtp();
+            cache.Set(key, new ResetCodeEntry { Code = code, IssuedAt = DateTimeOffset.UtcNow }, ResetCodeLifetime);
 
-            await email.SendAsync(user.Email, "Your BrewStop password reset code",
-                $"<p>Your BrewStop password reset code is: <b>{code}</b></p>" +
+            var sent = await email.SendAsync(user.Email, "Your BrewStop password reset code",
+                $"<p>Your BrewStop password reset code is: <b style=\"font-size:20px;letter-spacing:4px\">{code}</b></p>" +
                 "<p>It expires in 10 minutes. If you didn't request this, you can ignore this email.</p>");
+
+            if (!sent)
+            {
+                cache.Remove(key);
+                ModelState.AddModelError(string.Empty, email.CanDeliver ? EmailDeliveryFailed : EmailNotSetUp);
+                return View(m);
+            }
         }
 
         // Same response whether or not the account exists
@@ -756,6 +799,7 @@ public class AccountController(
         }
 
         cache.Remove(key);
+        await audit.LogAsync(user.Id, "PasswordChanged", "Source=PasswordResetOtp");
         TempData["Success"] = "Password updated. You can now sign in.";
         return RedirectToAction(nameof(Login));
     }

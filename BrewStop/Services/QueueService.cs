@@ -96,6 +96,8 @@ public class QueueService(
     {
         try
         {
+            await hub.Clients.Group("staff").SendAsync("QueueChanged", ct);
+
             var active = await ActiveAsync(ct);
             foreach (var g in active.GroupBy(a => a.UserId))
             {

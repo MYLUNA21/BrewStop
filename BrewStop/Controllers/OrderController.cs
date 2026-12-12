@@ -15,7 +15,8 @@ public class OrderController(
     IAuditService audit,
     ICartService cart,
     IInventoryService inventory,
-    IQueueService queue) : Controller
+    IQueueService queue,
+    ICustomerNotifier notifier) : Controller
 {
     private const int PastPageSize = 10;
     private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -63,9 +64,11 @@ public class OrderController(
         return View(past);
     }
 
+
     [HttpGet]
     public async Task<IActionResult> Details(int id)
     {
+        //==ownership check==//
         var order = await db.Orders.AsNoTracking()
             .Include(o => o.Items).ThenInclude(i => i.AddOns)
             .FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId);
@@ -127,6 +130,16 @@ public class OrderController(
 
         await using var tx = await db.Database.BeginTransactionAsync();
 
+        var rows = await db.Orders
+            .Where(o => o.Id == id && o.UserId == UserId && o.Status == OrderStatus.Placed)
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, OrderStatus.Cancelled));
+        if (rows == 0)
+        {
+            await tx.RollbackAsync();
+            TempData["Error"] = "This order can no longer be cancelled.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         foreach (var g in order.Items.GroupBy(i => i.MenuItemId))
         {
             var qty = g.Sum(i => i.Quantity);
@@ -134,7 +147,6 @@ public class OrderController(
                 .ExecuteUpdateAsync(s => s.SetProperty(i => i.Quantity, i => i.Quantity + qty));
         }
 
-        order.Status = OrderStatus.Cancelled;
         db.AuditLogs.Add(new AuditLog
         {
             UserId = UserId,
@@ -149,7 +161,7 @@ public class OrderController(
         await db.SaveChangesAsync();
         await tx.CommitAsync();
 
-        await queue.BroadcastAsync();
+        await notifier.OrderStatusAsync(id, UserId!, OrderStatus.Cancelled);
 
         TempData["Success"] = "Your order was cancelled.";
         return RedirectToAction(nameof(Index));

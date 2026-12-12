@@ -53,6 +53,7 @@ public class RewardsController(ApplicationDbContext db, IAuditService audit, IMe
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        //==3==//
         // Atomic check-and-deduct: parallel requests cannot spend the same points twice.
         var rows = await db.Users
             .Where(u => u.Id == uid && u.LoyaltyPoints >= cost)

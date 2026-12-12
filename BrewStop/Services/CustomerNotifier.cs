@@ -36,6 +36,9 @@ public class CustomerNotifier(ApplicationDbContext db, IHubContext<OrderHub> hub
     {
         await queue.BroadcastAsync(ct);
 
+        await hub.Clients.Group($"user:{userId}")
+            .SendAsync("OrderStatusChanged", new { orderId, status = status.ToString() }, ct);
+
         var d = Describe(orderId, status);
         if (d is null) return;
 

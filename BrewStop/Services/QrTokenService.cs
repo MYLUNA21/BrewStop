@@ -25,7 +25,11 @@ public interface IQrTokenService
     Task<string?> GetTokenAsync(int orderId, CancellationToken ct = default);
 }
 
-public class QrTokenService(ApplicationDbContext db, IOptions<QrOptions> opt, IAuditService audit) : IQrTokenService
+public class QrTokenService(
+    ApplicationDbContext db,
+    IOptions<QrOptions> opt,
+    IAuditService audit,
+    ILoyaltyService loyalty) : IQrTokenService
 {
     private byte[] Key => string.IsNullOrWhiteSpace(opt.Value.SigningKey)
         ? throw new InvalidOperationException("Qr:SigningKey is not configured (use user-secrets / env var Qr__SigningKey).")
@@ -103,6 +107,10 @@ public class QrTokenService(ApplicationDbContext db, IOptions<QrOptions> opt, IA
 
         audit.Add(baristaId, "QrScanAccepted", $"OrderId={orderId}");
         audit.Add(baristaId, "OrderStatusChanged", $"OrderId={orderId}; Ready->Claimed");
+
+        // Same transaction as the Claimed transition: points are awarded exactly once or the claim rolls back.
+        await loyalty.AwardForClaimedOrderAsync(orderId, ct);
+
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (ScanResult.Ok, orderId);

@@ -202,6 +202,7 @@ builder.Services.AddScoped<ICartService, CartService>();
 builder.Services.AddScoped<IPickupSlotService, PickupSlotService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddScoped<IAuditService, AuditService>();
+builder.Services.AddScoped<ILoyaltyService, LoyaltyService>();
 builder.Services.AddScoped<IPromotionService, PromotionService>();
 builder.Services.AddScoped<ICustomerNotifier, CustomerNotifier>();
 builder.Services.AddScoped<IQueueService, QueueService>();

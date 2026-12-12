@@ -20,7 +20,8 @@ public class AdminController(
     UserManager<ApplicationUser> users,
     IPickupSlotService slots,
     IImageResolver images,
-    ICustomerNotifier notifier) : Controller
+    ICustomerNotifier notifier,
+    ILoyaltyService loyalty) : Controller
 {
     private const int CustomerPageSize = 15;
     private static readonly string[] CustomerFilters = ["all", "customers", "staff", "frequent", "locked", "deleted"];
@@ -348,6 +349,11 @@ public class AdminController(
         audit.Add(ActorId,
             cancelled ? "OrderCancelled" : "OrderStatusChanged",
             $"OrderId={id}; {from}->{status}");
+
+        // Admin can also move Ready -> Claimed; award points in the same transaction (idempotent).
+        if (status == OrderStatus.Claimed)
+            await loyalty.AwardForClaimedOrderAsync(id, ct);
+
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 

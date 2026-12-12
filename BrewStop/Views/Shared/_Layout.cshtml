@@ -106,6 +106,7 @@
                                 {
                                     <li><a asp-controller="Order" asp-action="Index" class="@Nav("Order")">My Orders</a></li>
                                     <li><a asp-controller="Favorites" asp-action="Index" class="@Nav("Favorites")">Favorites</a></li>
+                                    <li><a asp-controller="Rewards" asp-action="Index" class="@Nav("Rewards")">Rewards</a></li>
                                 }
                             }
                             else
@@ -315,6 +316,7 @@
                             @if (isCustomer)
                             {
                                 <li><a asp-controller="Favorites" asp-action="Index" class="hover:text-caramel">Favorites</a></li>
+                                <li><a asp-controller="Rewards" asp-action="Index" class="hover:text-caramel">Rewards</a></li>
                                 <li><a asp-controller="Account" asp-action="Activity" class="hover:text-caramel">Account Activity</a></li>
                             }
                         }

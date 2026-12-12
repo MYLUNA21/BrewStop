@@ -65,6 +65,7 @@ public class QrTokenService(ApplicationDbContext db, IOptions<QrOptions> opt, IA
         }
         catch { return await Fail(ScanResult.Invalid, null, "Encoding"); }
 
+        //===1==//
         var expected = Encoding.UTF8.GetBytes(B64(Sign(payload)));
         if (!CryptographicOperations.FixedTimeEquals(expected, Encoding.UTF8.GetBytes(parts[1])))
             return await Fail(ScanResult.Invalid, null, "Signature");
@@ -84,6 +85,7 @@ public class QrTokenService(ApplicationDbContext db, IOptions<QrOptions> opt, IA
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+        //==2==//
         var rows = await db.OrderQrTokens
             .Where(x => x.Id == t.Id && !x.IsUsed && !x.IsRevoked)
             .ExecuteUpdateAsync(s => s

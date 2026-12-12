@@ -1,0 +1,99 @@
+﻿@model BrewStop.Models.RewardsViewModel
+@inject BrewStop.Services.IPickupSlotService Slots
+@{
+    ViewData["Title"] = "Rewards";
+    const string card = "rounded-3xl border border-[#644234] bg-[#422C22] p-6";
+}
+
+<div class="tw">
+    <div class="mx-auto max-w-5xl px-4 pt-24 pb-16 text-[#FFD9A0]">
+        <div class="flex flex-wrap items-end justify-between gap-3 border-b border-[#644234] pb-4">
+            <div>
+                <h1 class="font-serif text-3xl font-bold text-[#FFD9A0]">BrewStop Rewards</h1>
+                <p class="mt-1 text-sm">Earn 1 point for every &#8369;@BrewStop.Models.LoyaltyTiers.PesosPerPoint.ToString("0") on picked-up orders.</p>
+            </div>
+            <p class="text-3xl font-bold">@Model.Points.ToString("N0") <span class="text-sm font-semibold">points</span></p>
+        </div>
+
+        @if (TempData["RewardSuccess"] is string ok)
+        {
+            <p class="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300" role="status">@ok</p>
+        }
+        @if (TempData["RewardError"] is string err)
+        {
+            <p class="mt-4 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200" role="alert">@err</p>
+        }
+
+        <div class="mt-6 grid gap-5 sm:grid-cols-2">
+            @foreach (var tier in BrewStop.Models.LoyaltyTiers.All)
+            {
+                var canRedeem = Model.Points >= tier.Cost;
+                <article class="@card flex flex-col">
+                    <h2 class="font-serif text-xl font-semibold text-[#FFD9A0]">@tier.Title</h2>
+                    <p class="mt-2 flex-1 text-sm">@tier.Description</p>
+                    <p class="mt-3 text-sm font-semibold">@tier.Cost points &bull; valid @BrewStop.Models.LoyaltyTiers.VoucherValidDays days</p>
+                    <form asp-action="Redeem" method="post" class="mt-4">
+                        <input type="hidden" name="key" value="@tier.Key" />
+                        <button type="submit" disabled="@(!canRedeem)"
+                                class="w-full rounded-full border border-[#644234] px-5 py-2.5 text-sm font-semibold transition @(canRedeem ? "bg-[#FFD9A0] text-[#201A17] hover:opacity-90" : "cursor-not-allowed bg-[#4D3328] text-[#FFD9A0] opacity-60")">
+                            @(canRedeem ? "Redeem" : $"{tier.Cost - Model.Points} more points needed")
+                        </button>
+                    </form>
+                </article>
+            }
+        </div>
+
+        <section class="@card mt-8">
+            <h2 class="font-serif text-xl font-semibold text-[#FFD9A0]">My Vouchers</h2>
+            @if (Model.Vouchers.Count == 0)
+            {
+                <p class="mt-3 text-sm">No vouchers yet.</p>
+            }
+            <ul class="mt-3 space-y-3">
+                @foreach (var v in Model.Vouchers)
+                {
+                    var used = v.MaxUses is not null && v.TimesUsed >= v.MaxUses;
+                    var expired = v.ExpiryDate < DateTime.UtcNow;
+                    var status = used ? "Used" : expired ? "Expired" : !v.IsActive ? "Inactive" : "Ready";
+                    <li class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#644234] bg-[#4D3328] p-4">
+                        <div>
+                            <p class="font-mono text-sm font-bold">@v.Code</p>
+                            <p class="text-xs">@v.Title &bull; expires @Slots.ToLocal(v.ExpiryDate).ToString("MMM d, yyyy h:mm tt")</p>
+                        </div>
+                        @if (status == "Ready")
+                        {
+                            <form asp-controller="Cart" asp-action="ApplyPromo" method="post">
+                                <input type="hidden" name="promoCode" value="@v.Code" />
+                                <button type="submit" class="rounded-full bg-[#FFD9A0] px-4 py-2 text-xs font-semibold text-[#201A17]">Use in cart</button>
+                            </form>
+                        }
+                        else
+                        {
+                            <span class="text-xs font-semibold uppercase">@status</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </section>
+
+        <section class="@card mt-8">
+            <h2 class="font-serif text-xl font-semibold text-[#FFD9A0]">Points History</h2>
+            @if (Model.History.Count == 0)
+            {
+                <p class="mt-3 text-sm">No activity yet. Points appear after your order is picked up.</p>
+            }
+            <ul class="mt-3 divide-y divide-[#644234]">
+                @foreach (var h in Model.History)
+                {
+                    <li class="flex items-center justify-between gap-3 py-3 text-sm">
+                        <div>
+                            <p>@(h.Reason + (h.OrderId is null ? "" : $" — Order #{h.OrderId}"))</p>
+                            <p class="text-xs opacity-75">@Slots.ToLocal(h.CreatedAtUtc).ToString("MMM d, yyyy h:mm tt")</p>
+                        </div>
+                        <span class="font-bold">@(h.PointsDelta > 0 ? "+" : "")@h.PointsDelta</span>
+                    </li>
+                }
+            </ul>
+        </section>
+    </div>
+</div>

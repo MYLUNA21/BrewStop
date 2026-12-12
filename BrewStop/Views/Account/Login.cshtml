@@ -3,14 +3,15 @@
 @using Microsoft.Extensions.Hosting
 @inject Microsoft.AspNetCore.Identity.SignInManager<ApplicationUser> SignInManager
 @inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment HostEnv
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     ViewData["Title"] = "Sign in";
 
     // Real Google button only when the Google handler is registered (ClientId + ClientSecret set, e.g. secrets.json).
-    // Otherwise, Development gets the mock (TC-13); Production hides the button entirely.
+    // Otherwise the button is hidden; the mock needs the explicit EnableDevMock flag in Development.
     var googleReal = (await SignInManager.GetExternalAuthenticationSchemesAsync())
         .Any(s => s.Name == GoogleDefaults.AuthenticationScheme);
-    var googleMock = !googleReal && HostEnv.IsDevelopment();
+    var googleMock = !googleReal && BrewStop.Services.GoogleAuthSettings.IsDevMockEnabled(Configuration, HostEnv);
     const string label = "mb-1.5 block text-sm font-medium text-stone-200";
     const string field = "block w-full rounded-lg border border-solid border-stone-500 bg-[#2B221E] px-3.5 py-2.5 text-sm text-[#FDF8EC] placeholder:text-stone-400 transition focus:border-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40 [&.input-validation-error]:border-[#EF5350] [&.input-validation-error]:ring-2 [&.input-validation-error]:ring-[#EF5350]/30";
     const string err = "mt-1.5 block text-xs font-medium text-[#FF8A80]";
@@ -110,7 +111,7 @@ else if (googleMock)
             <label for="mockEmail" class="mt-2 block text-[#FFD9A0]/80">Mock Google account email</label>
             <input id="mockEmail" name="mockEmail" type="email" value="newstudent@gmail.com" maxlength="256" autocomplete="off"
                    class="mt-1 block w-full rounded-md border border-solid border-[#644234] bg-[#36241C] px-2.5 py-1.5 text-sm text-[#FFD9A0] placeholder:text-[#815F51] focus:border-[#FFD9A0] focus:outline-none focus:ring-2 focus:ring-[#FFD9A0]/30" />
-            <p class="mt-1.5 text-[#FFD9A0]/75">Use a new email to rerun TC-13 (new account → Complete Campus ID). Staff accounts are refused. Hidden outside Development.</p>
+            <p class="mt-1.5 text-[#FFD9A0]/75">Use a new email to rerun TC-13 (new account &rarr; Complete Campus ID). Staff accounts are refused. Hidden outside Development.</p>
         </details>
     </form>
 }

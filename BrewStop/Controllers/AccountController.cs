@@ -98,6 +98,7 @@ public class AccountController(
         cache.Set(PendingKey(emailAddress), pending, VerifyCodeLifetime);
         if (!await SendVerificationEmailAsync(pending))
         {
+            // Only reached when there is no Development fallback.
             cache.Remove(PendingKey(emailAddress));
             ModelState.AddModelError(string.Empty, email.CanDeliver ? EmailDeliveryFailed : EmailNotSetUp);
             return View(m);
@@ -120,6 +121,7 @@ public class AccountController(
         public string Code { get; set; } = "";
         public int Attempts { get; set; }
         public DateTimeOffset ExpiresAt { get; set; }
+        public bool ConsoleOnly { get; set; }   // the last code was logged, not emailed
     }
 
     private string PendingKey(string emailAddress) =>
@@ -127,11 +129,15 @@ public class AccountController(
 
     private static string NewOtp() => RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
 
-    private Task<bool> SendVerificationEmailAsync(PendingRegistration p) =>
-        email.SendAsync(p.Email, "Your BrewStop verification code",
+    private async Task<bool> SendVerificationEmailAsync(PendingRegistration p)
+    {
+        var delivery = await email.DeliverAsync(p.Email, "Your BrewStop verification code",
             $"<p>Hi {WebUtility.HtmlEncode(p.FullName)},</p>" +
             $"<p>Your BrewStop verification code is: <b style=\"font-size:20px;letter-spacing:4px\">{p.Code}</b></p>" +
             "<p>It expires in 10 minutes. If you didn't try to create a BrewStop account, you can ignore this email.</p>");
+        p.ConsoleOnly = delivery == EmailDelivery.ConsoleOnly;
+        return delivery != EmailDelivery.Failed;
+    }
 
     [HttpGet, AllowAnonymous]
     public IActionResult VerifyEmail(string? email)
@@ -145,6 +151,7 @@ public class AccountController(
             return RedirectToAction(nameof(Register));
         }
 
+        ViewData["EmailNotSent"] = p.ConsoleOnly;
         return View(new VerifyEmailViewModel { Email = p.Email, ExpiresAtUnix = p.ExpiresAt.ToUnixTimeSeconds() });
     }
 
@@ -162,6 +169,7 @@ public class AccountController(
             m.Code = string.Empty;
             m.ExpiresAtUnix = entry?.ExpiresAt.ToUnixTimeSeconds() ?? 0;
             if (codeError is not null) ModelState.AddModelError(nameof(m.Code), codeError);
+            ViewData["EmailNotSent"] = entry?.ConsoleOnly == true;
             return View(m);
         }
 
@@ -260,7 +268,9 @@ public class AccountController(
         cache.Set(key, p, VerifyCodeLifetime);   // restarts the 10-minute window
 
         if (await SendVerificationEmailAsync(p))
-            TempData["Success"] = "A new verification code has been sent.";
+            TempData["Success"] = p.ConsoleOnly
+                ? "A new code was printed in the application console."
+                : "A new verification code has been sent.";
         else
             TempData["Error"] = email.CanDeliver ? EmailDeliveryFailed : EmailNotSetUp;
 

@@ -7,6 +7,7 @@
     const string boxErr = "!border-[#EF5350] ring-2 ring-[#EF5350]/30";
     var hasCodeError = ViewData.ModelState[nameof(Model.Code)]?.Errors.Count > 0;
     var remaining = Math.Max(0, Model.ExpiresAtUnix - DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+    var emailNotSent = ViewData["EmailNotSent"] as bool? == true;
 }
 
 @if (TempData["Success"] is string ok)
@@ -19,10 +20,21 @@
 }
 
 <p class="text-xs font-semibold uppercase tracking-widest text-amber-400">Email verification</p>
-<h1 class="mt-1 text-2xl font-bold text-[#FDF8EC]">Check your email</h1>
-<p class="mb-6 mt-2 text-sm leading-relaxed text-stone-300">
-    We sent a 6-digit code to <span class="font-semibold text-[#FDF8EC]">@Model.Email</span>. Enter it below to create your account.
-</p>
+<h1 class="mt-1 text-2xl font-bold text-[#FDF8EC]">@(emailNotSent ? "Enter your code" : "Check your email")</h1>
+@if (emailNotSent)
+{
+    <div role="status" class="mb-6 mt-3 rounded-lg border border-amber-400/60 bg-amber-400/10 px-3 py-2 text-sm leading-relaxed text-amber-200">
+        Development mode: no email was sent to <span class="font-semibold">@Model.Email</span>.
+        Find <span class="font-semibold">CODE:</span> in the application console and enter it below.
+    </div>
+}
+else
+{
+    <p class="mb-6 mt-2 text-sm leading-relaxed text-stone-300">
+        We sent a 6-digit code to <span class="font-semibold text-[#FDF8EC]">@Model.Email</span>. Enter it below to create your account.
+        If you don't see it, check your spam folder.
+    </p>
+}
 
 <form id="otp-form" asp-action="VerifyEmail" method="post" class="space-y-4" novalidate>
     <div asp-validation-summary="ModelOnly" class="rounded-lg border border-[#EF5350]/60 bg-[#EF5350]/10 px-3 py-2 text-sm text-[#FFB4AB]"></div>
@@ -47,7 +59,7 @@
         Code expires in <span id="otp-remaining" class="font-semibold text-stone-200">@(remaining / 60):@((remaining % 60).ToString("00"))</span>
     </p>
 
-    <button id="otp-submit" type="submit" data-loading="Verifying?"
+    <button id="otp-submit" type="submit" data-loading="Verifying…"
             class="min-h-[44px] w-full rounded-full bg-amber-500 px-8 py-2.5 text-sm font-bold text-stone-900 transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-900 disabled:cursor-not-allowed disabled:opacity-60">
         Verify and create account
     </button>

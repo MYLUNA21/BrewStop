@@ -6,12 +6,22 @@ using System.Text.RegularExpressions;
 
 namespace BrewStop.Services;
 
+public enum EmailDelivery
+{
+    Sent,          // accepted by the SMTP server
+    ConsoleOnly,   // Development fallback: nothing was emailed, see the console
+    Failed
+}
+
 public interface IEmailService
 {
     bool CanDeliver { get; }
 
     // true = handed to SMTP, or logged to the console by the Development fallback; false = not delivered
     Task<bool> SendAsync(string to, string subject, string htmlBody);
+
+    // Same as SendAsync, but also says whether the email really left the machine.
+    Task<EmailDelivery> DeliverAsync(string to, string subject, string htmlBody);
 }
 
 // Sends via SMTP (Gmail by default) when Smtp:Email + Smtp:AppPassword are set.
@@ -33,7 +43,11 @@ public class LoggingEmailService(
 
     public bool CanDeliver => HasSmtpCredentials || ConsoleFallbackAllowed;
 
-    public async Task<bool> SendAsync(string to, string subject, string htmlBody)
+    public async Task<bool> SendAsync(string to, string subject, string htmlBody) =>
+        await DeliverAsync(to, subject, htmlBody) != EmailDelivery.Failed;
+
+    // "to" is always the recipient passed by the caller; Smtp:Email is only the sender.
+    public async Task<EmailDelivery> DeliverAsync(string to, string subject, string htmlBody)
     {
         var from = config["Smtp:Email"]?.Trim();
         var password = config["Smtp:AppPassword"]?.Replace(" ", "");
@@ -44,11 +58,11 @@ public class LoggingEmailService(
             {
                 logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; logging email to {To} (Development console fallback)", to);
                 LogToConsole(to, subject, htmlBody);
-                return true;
+                return EmailDelivery.ConsoleOnly;
             }
 
             logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; refusing email delivery to {To}", to);
-            return false;
+            return EmailDelivery.Failed;
         }
 
         // System.Net.Mail supports STARTTLS (port 587) only, not implicit SSL (port 465).
@@ -87,7 +101,7 @@ public class LoggingEmailService(
             using var timeout = new CancellationTokenSource(SendTimeout);
             await client.SendMailAsync(message, timeout.Token).WaitAsync(timeout.Token);
             logger.LogInformation("Email accepted by {Host} for {To}: {Subject}", host, to, subject);
-            return true;
+            return EmailDelivery.Sent;
         }
         catch (SmtpFailedRecipientException ex)
         {
@@ -106,11 +120,11 @@ public class LoggingEmailService(
             logger.LogError(ex, "Email failure or timeout sending to {To}: {Subject}", to, subject);
         }
 
-        if (!ConsoleFallbackAllowed) return false;
+        if (!ConsoleFallbackAllowed) return EmailDelivery.Failed;
 
         logger.LogWarning("SMTP send failed; logging email to {To} instead (Development console fallback)", to);
         LogToConsole(to, subject, htmlBody);
-        return true;
+        return EmailDelivery.ConsoleOnly;
     }
 
     private static string ToPlainText(string html)

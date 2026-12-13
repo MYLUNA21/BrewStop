@@ -155,16 +155,16 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
 
         modelBuilder.Entity<ItemSize>().HasData(
             new ItemSize { Id = 1, Name = "Small", PriceDelta = 0.00m, SortOrder = 1 },
-            new ItemSize { Id = 2, Name = "Medium", PriceDelta = 0.50m, SortOrder = 2 },
-            new ItemSize { Id = 3, Name = "Large", PriceDelta = 1.00m, SortOrder = 3 }
+            new ItemSize { Id = 2, Name = "Medium", PriceDelta = 10.00m, SortOrder = 2 },
+            new ItemSize { Id = 3, Name = "Large", PriceDelta = 25.00m, SortOrder = 3 }
         );
 
         modelBuilder.Entity<AddOn>().HasData(
-            new AddOn { Id = 1, Name = "Extra Espresso Shot", Price = 0.75m, Group = "Drinks" },
-            new AddOn { Id = 2, Name = "Oat Milk", Price = 0.60m, Group = "Drinks" },
-            new AddOn { Id = 3, Name = "Whipped Cream", Price = 0.40m, Group = "Drinks" },
-            new AddOn { Id = 4, Name = "Vanilla Syrup", Price = 0.50m, Group = "Drinks" },
-            new AddOn { Id = 5, Name = "Caramel Drizzle", Price = 0.50m, Group = "Drinks" },
+            new AddOn { Id = 1, Name = "Extra Espresso Shot", Price = 20.00m, Group = "Drinks" },
+            new AddOn { Id = 2, Name = "Oat Milk", Price = 20.00m, Group = "Drinks" },
+            new AddOn { Id = 3, Name = "Whipped Cream", Price = 10.00m, Group = "Drinks" },
+            new AddOn { Id = 4, Name = "Vanilla Syrup", Price = 10.00m, Group = "Drinks" },
+            new AddOn { Id = 5, Name = "Caramel Drizzle", Price = 10.00m, Group = "Drinks" },
             new AddOn { Id = 6, Name = "Warm It Up", Price = 0.00m, Group = "Food" }
         );
 
@@ -174,18 +174,18 @@ public class ApplicationDbContext : IdentityDbContext<ApplicationUser>
         );
 
         modelBuilder.Entity<MenuItem>().HasData(
-            new MenuItem { Id = 1, Name = "Caramel Latte", Description = "Espresso, steamed milk, and house caramel.", Price = 50.50m, BadgeText = "Bestseller", CategoryId = 1 },
-            new MenuItem { Id = 2, Name = "Butter Croissant", Description = "Flaky, freshly baked all-butter croissant.", Price = 30.25m, BadgeText = "Bestseller", CategoryId = 2 },
-            new MenuItem { Id = 4, Name = "Strawberry Crème Éclair", Description = "Delicate choux pastry filled with smooth vanilla cream and topped with rich strawberry glaze.", Price = 30.95m, ImageUrl = "/images/Strawberry Eclair.png", BadgeText = "Bestseller", CategoryId = 2 },
-            new MenuItem { Id = 5, Name = "Golden Honey Puff", Description = "Flaky golden puff pastry filled with sweet honey custard and dusted with powdered sugar.", Price = 30.25m, BadgeText = "New", CategoryId = 2 },
-            new MenuItem { Id = 6, Name = "Midnight Cocoa Twist", Description = "Buttery twisted pastry layered with dark cocoa filling and finished with chocolate drizzle.", Price = 35.75m, BadgeText = "Popular", CategoryId = 2 },
-            new MenuItem { Id = 7, Name = "Roselle Berry Tart", Description = "Crispy buttery tart shell filled with creamy custard and topped with fresh mixed berries.", Price = 50.50m, BadgeText = "Chef's Pick", CategoryId = 2 },
-            new MenuItem { Id = 8, Name = "Celestia Almond Croissant", Description = "Golden flaky croissant filled with almond cream and topped with toasted almond slices.", Price = 40.25m, BadgeText = "Special", CategoryId = 2 },
-            new MenuItem { Id = 9, Name = "Caramel Cloud Latte", Description = "Smooth espresso blended with steamed milk and sweet caramel syrup, topped with creamy foam.", Price = 39.25m, BadgeText = "Bestseller", CategoryId = 1 },
-            new MenuItem { Id = 10, Name = "Velvet Mocha Brew", Description = "Rich espresso mixed with premium chocolate and steamed milk, finished with chocolate powder.", Price = 39.50m, BadgeText = "Popular", CategoryId = 1 },
-            new MenuItem { Id = 11, Name = "Vanilla Silk Macchiato", Description = "Bold espresso layered with creamy milk and sweet vanilla syrup for a smooth finish.", Price = 45.75m, BadgeText = "New", CategoryId = 1 },
-            new MenuItem { Id = 12, Name = "Midnight Cold Brew", Description = "Slow-steeped coffee served over ice with a naturally smooth flavor and refreshing finish.", Price = 45.95m, BadgeText = "Refreshing", CategoryId = 1 },
-            new MenuItem { Id = 13, Name = "Hazelnut Dream Cappuccino", Description = "Freshly brewed espresso combined with steamed milk, velvety foam, and roasted hazelnut syrup.", Price = 50.50m, BadgeText = "Special", CategoryId = 1 }
+            new MenuItem { Id = 1, Name = "Caramel Latte", Description = "Espresso, steamed milk, and house caramel.", Price = 95.00m, BadgeText = "Bestseller", CategoryId = 1 },
+            new MenuItem { Id = 2, Name = "Butter Croissant", Description = "Flaky, freshly baked all-butter croissant.", Price = 55.00m, BadgeText = "Bestseller", CategoryId = 2 },
+            new MenuItem { Id = 4, Name = "Strawberry Crème Éclair", Description = "Delicate choux pastry filled with smooth vanilla cream and topped with rich strawberry glaze.", Price = 65.00m, ImageUrl = "/images/Strawberry Eclair.png", BadgeText = "Bestseller", CategoryId = 2 },
+            new MenuItem { Id = 5, Name = "Golden Honey Puff", Description = "Flaky golden puff pastry filled with sweet honey custard and dusted with powdered sugar.", Price = 55.00m, BadgeText = "New", CategoryId = 2 },
+            new MenuItem { Id = 6, Name = "Midnight Cocoa Twist", Description = "Buttery twisted pastry layered with dark cocoa filling and finished with chocolate drizzle.", Price = 65.00m, BadgeText = "Popular", CategoryId = 2 },
+            new MenuItem { Id = 7, Name = "Roselle Berry Tart", Description = "Crispy buttery tart shell filled with creamy custard and topped with fresh mixed berries.", Price = 85.00m, BadgeText = "Chef's Pick", CategoryId = 2 },
+            new MenuItem { Id = 8, Name = "Celestia Almond Croissant", Description = "Golden flaky croissant filled with almond cream and topped with toasted almond slices.", Price = 75.00m, BadgeText = "Special", CategoryId = 2 },
+            new MenuItem { Id = 9, Name = "Caramel Cloud Latte", Description = "Smooth espresso blended with steamed milk and sweet caramel syrup, topped with creamy foam.", Price = 99.00m, BadgeText = "Bestseller", CategoryId = 1 },
+            new MenuItem { Id = 10, Name = "Velvet Mocha Brew", Description = "Rich espresso mixed with premium chocolate and steamed milk, finished with chocolate powder.", Price = 95.00m, BadgeText = "Popular", CategoryId = 1 },
+            new MenuItem { Id = 11, Name = "Vanilla Silk Macchiato", Description = "Bold espresso layered with creamy milk and sweet vanilla syrup for a smooth finish.", Price = 105.00m, BadgeText = "New", CategoryId = 1 },
+            new MenuItem { Id = 12, Name = "Midnight Cold Brew", Description = "Slow-steeped coffee served over ice with a naturally smooth flavor and refreshing finish.", Price = 89.00m, BadgeText = "Refreshing", CategoryId = 1 },
+            new MenuItem { Id = 13, Name = "Hazelnut Dream Cappuccino", Description = "Freshly brewed espresso combined with steamed milk, velvety foam, and roasted hazelnut syrup.", Price = 105.00m, BadgeText = "Special", CategoryId = 1 }
         );
 
         // Starting stock: coffee 50, pastries 20 (editable by admins later, FR-14/FR-15).

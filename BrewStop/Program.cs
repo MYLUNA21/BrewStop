@@ -223,6 +223,11 @@ builder.Services.AddHttpClient<IPayMongoService, PayMongoCheckoutService>(c =>
 {
     c.Timeout = TimeSpan.FromSeconds(20);
 });
+builder.Services.Configure<XenditOptions>(builder.Configuration.GetSection("Xendit"));
+builder.Services.AddHttpClient<IXenditService, XenditCheckoutService>(c =>
+{
+    c.Timeout = TimeSpan.FromSeconds(20);
+});
 
 builder.Services.AddSignalR();
 

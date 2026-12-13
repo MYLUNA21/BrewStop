@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using BrewStop.Data;
 using BrewStop.Models;
 using BrewStop.Services;
@@ -13,6 +12,7 @@ namespace BrewStop.Controllers;
 public class PayController(
     ApplicationDbContext db,
     IMayaService maya,
+    IXenditService xendit,
     IQrTokenService qr,
     IQueueService queue,
     ICustomerNotifier notifier,
@@ -29,7 +29,7 @@ public class PayController(
         && o.Status != OrderStatus.Cancelled
         && o.Status != OrderStatus.Claimed;
 
-    /// <summary>GCash opens the local simulator; Maya creates a gateway checkout session.</summary>
+    /// <summary>Creates a Xendit (GCash) or Maya checkout and redirects the customer to it.</summary>
     [HttpGet]
     public async Task<IActionResult> Start(int id)
     {
@@ -42,7 +42,7 @@ public class PayController(
             return RedirectToAction("Details", "Order", new { id });
 
         if (order.PaymentMethod == PaymentMethod.GCash)
-            return RedirectToAction(nameof(GCash), new { id });
+            return await StartGCashAsync(order, ct);
 
         try
         {
@@ -68,37 +68,128 @@ public class PayController(
         }
     }
 
-    /// <summary>Local GCash-style payment page (simulation only, no money moves).</summary>
+    private async Task<IActionResult> StartGCashAsync(Order order, CancellationToken ct)
+    {
+        var id = order.Id;
+
+        // An earlier charge may have been paid without the customer returning. Check before charging again.
+        if (IsXenditCharge(order.PaymentReference))
+        {
+            try
+            {
+                if (await ConfirmIfSucceededAsync(order, ct) == XenditResult.Paid)
+                    return PaidRedirect(id);
+            }
+            catch (Exception ex)
+            {
+                log.LogWarning(ex, "Could not check the earlier Xendit charge for order {OrderId}", id);
+            }
+        }
+
+        if (order.Total < 1m)
+        {
+            TempData["Error"] = "GCash needs a total of at least \u20B11.00. You can pay at the counter instead.";
+            return RedirectToAction("Details", "Order", new { id });
+        }
+
+        try
+        {
+            var reference = $"BS{id}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+            var successUrl = Url.Action(nameof(XenditReturn), "Pay", new { id }, Request.Scheme)!;
+            var failureUrl = Url.Action(nameof(Failed), "Pay", new { id }, Request.Scheme)!;
+
+            var session = await xendit.CreateGCashChargeAsync(order, reference, successUrl, failureUrl, ct);
+
+            order.PaymentReference = session.ChargeId;   // needed to verify the payment server-side
+            audit.Add(UserId, "PaymentCheckoutStarted",
+                $"OrderId={id}; Provider=Xendit; Checkout={session.ChargeId}");
+            await db.SaveChangesAsync(ct);
+
+            return Redirect(session.RedirectUrl);
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Xendit checkout failed for order {OrderId}", id);
+            TempData["Error"] = "Online payment is unavailable right now. You can pay at the counter instead.";
+            return RedirectToAction("Details", "Order", new { id });
+        }
+    }
+
+    /// <summary>Xendit success redirect. The URL is never trusted: the charge is verified with Xendit.</summary>
     [HttpGet]
-    public async Task<IActionResult> GCash(int id)
+    public async Task<IActionResult> XenditReturn(int id)
     {
         var order = await FindOwnOrderAsync(id, HttpContext.RequestAborted);
         if (order is null) return NotFound();
 
-        if (order.PaymentMethod != PaymentMethod.GCash || !CanPayOnline(order))
-            return RedirectToAction("Details", "Order", new { id });
-
-        return View(order);
+        return await ResolveXenditAsync(order);
     }
 
-    /// <summary>"Pay Now" on the simulator. The mobile number and MPIN are never sent to the server.</summary>
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> GCashPay(int id)
+    private enum XenditResult { Paid, Pending, NotPaid }
+
+    private static bool IsXenditCharge(string? reference) =>
+        reference?.StartsWith("ewc_", StringComparison.Ordinal) == true;
+
+    private IActionResult PaidRedirect(int id)
     {
-        // Not tied to RequestAborted: once started, the payment should finish.
-        var ct = CancellationToken.None;
+        TempData["Success"] = "Payment received. Thank you!";
+        return RedirectToAction("Confirmation", "Order", new { id });
+    }
 
-        var order = await FindOwnOrderAsync(id, ct);
-        if (order is null) return NotFound();
+    private async Task<IActionResult> ResolveXenditAsync(Order order)
+    {
+        var id = order.Id;
 
-        if (order.PaymentMethod != PaymentMethod.GCash || !CanPayOnline(order))
+        if (order.PaymentStatus == PaymentStatus.Paid)
+            return RedirectToAction("Confirmation", "Order", new { id });
+
+        if (order.PaymentMethod != PaymentMethod.GCash || !IsXenditCharge(order.PaymentReference))
+        {
+            TempData["Error"] = "No online payment was started for this order.";
             return RedirectToAction("Details", "Order", new { id });
+        }
 
-        var reference = $"GCASH-{RandomNumberGenerator.GetHexString(8)}";
+        try
+        {
+            // Not tied to RequestAborted: once verified, recording the payment should finish.
+            var result = await ConfirmIfSucceededAsync(order, CancellationToken.None);
+            if (result == XenditResult.Paid) return PaidRedirect(id);
+
+            TempData["Error"] = result == XenditResult.Pending
+                ? "Your GCash payment is still processing. Choose Pay with GCash again in a moment to re-check."
+                : "GCash payment was not completed. You can try again or pay at the counter.";
+        }
+        catch (Exception ex)
+        {
+            log.LogError(ex, "Xendit verification failed for order {OrderId}", id);
+            TempData["Error"] = "Could not verify your payment right now. Please try again or pay at the counter.";
+        }
+
+        return RedirectToAction("Details", "Order", new { id });
+    }
+
+    /// <summary>Asks Xendit about the stored charge and, if it succeeded for this order, records the payment once.</summary>
+    private async Task<XenditResult> ConfirmIfSucceededAsync(Order order, CancellationToken ct)
+    {
+        var id = order.Id;
+        var chargeId = order.PaymentReference!;
+        var charge = await xendit.GetChargeStatusAsync(chargeId, ct);
+
+        if (charge.Status == "PENDING") return XenditResult.Pending;
+
+        if (charge.Status != "SUCCEEDED"
+            || charge.ReferenceId?.StartsWith($"BS{id}-", StringComparison.Ordinal) != true
+            || charge.Amount != Math.Round(order.Total, 2)
+            || charge.Currency != "PHP")
+        {
+            log.LogWarning("Xendit charge {ChargeId} not accepted for order {OrderId}: status {Status}",
+                chargeId, id, charge.Status);
+            return XenditResult.NotPaid;
+        }
 
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            // Atomic claim: a double-click or a concurrent counter payment updates zero rows.
+            // Atomic claim: repeated redirects or a concurrent counter payment update zero rows.
             var rows = await db.Orders
                 .Where(o => o.Id == id && o.UserId == UserId
                             && o.PaymentStatus == PaymentStatus.Unpaid
@@ -106,14 +197,18 @@ public class PayController(
                             && o.Status != OrderStatus.Claimed)
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(o => o.PaymentStatus, PaymentStatus.Paid)
-                    .SetProperty(o => o.PaymentMethod, PaymentMethod.GCash)
-                    .SetProperty(o => o.PaymentReference, reference)
                     .SetProperty(o => o.PaidAtUtc, DateTime.UtcNow), ct);
 
             if (rows == 0)
             {
                 await tx.RollbackAsync(ct);
-                return RedirectToAction("Details", "Order", new { id });
+
+                var current = await FindOwnOrderAsync(id, ct);
+                if (current?.PaymentStatus == PaymentStatus.Paid) return XenditResult.Paid;
+
+                // Money was taken for an order that can no longer be paid (e.g. cancelled): leave a trail.
+                await audit.LogAsync(UserId, "PaymentNeedsReview", $"OrderId={id}; Checkout={chargeId}");
+                return XenditResult.NotPaid;
             }
 
             // Checkout already issues the single-use QR token; only create one if it is missing.
@@ -121,7 +216,7 @@ public class PayController(
                 await qr.IssueAsync(order, ct);
 
             audit.Add(UserId, "PaymentConfirmed",
-                $"OrderId={id}; Method=GCash (Simulated); Reference={reference}; Total={order.Total:0.00}");
+                $"OrderId={id}; Method=GCash (Xendit); Checkout={chargeId}; Total={order.Total:0.00}");
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
@@ -137,8 +232,7 @@ public class PayController(
             log.LogWarning(ex, "Payment notification failed for order {OrderId}", id);
         }
 
-        TempData["Success"] = "Payment received. Thank you!";
-        return RedirectToAction("Confirmation", "Order", new { id });
+        return XenditResult.Paid;
     }
 
     /// <summary>Maya redirects here after success. We verify with its API (never trust the URL alone).</summary>
@@ -193,20 +287,29 @@ public class PayController(
         return RedirectToAction("Details", "Order", new { id });
     }
 
-    /// <summary>Maya failure redirect.</summary>
+    /// <summary>Failure redirect for Maya and Xendit. A Xendit charge is still verified first.</summary>
     [HttpGet]
-    public IActionResult Failed(int id)
+    public async Task<IActionResult> Failed(int id)
     {
+        var order = await FindOwnOrderAsync(id, HttpContext.RequestAborted);
+        if (order is null) return NotFound();
+
+        if (order.PaymentMethod == PaymentMethod.GCash && IsXenditCharge(order.PaymentReference))
+            return await ResolveXenditAsync(order);
+
         TempData["Error"] = "Payment failed. Your order is still placed. You can try again or pay at the counter.";
         return RedirectToAction("Details", "Order", new { id });
     }
 
-    /// <summary>Cancel from the GCash simulator or Maya. Leaves the order placed and unpaid.</summary>
+    /// <summary>Cancel redirect. Leaves the order placed and unpaid unless Xendit reports it was paid.</summary>
     [HttpGet]
     public async Task<IActionResult> Cancel(int id)
     {
         var order = await FindOwnOrderAsync(id, HttpContext.RequestAborted);
         if (order is null) return NotFound();
+
+        if (order.PaymentMethod == PaymentMethod.GCash && IsXenditCharge(order.PaymentReference))
+            return await ResolveXenditAsync(order);
 
         TempData["Error"] = order.PaymentMethod == PaymentMethod.GCash
             ? "GCash payment cancelled. Your order is still placed. You can pay with GCash again or at the counter."

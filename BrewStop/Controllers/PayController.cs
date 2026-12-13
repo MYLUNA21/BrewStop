@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using BrewStop.Data;
 using BrewStop.Models;
 using BrewStop.Services;
@@ -12,27 +13,23 @@ namespace BrewStop.Controllers;
 public class PayController(
     ApplicationDbContext db,
     IMayaService maya,
-    IPayMongoService payMongo,
+    IQrTokenService qr,
+    IQueueService queue,
+    ICustomerNotifier notifier,
     IAuditService audit,
-    IConfiguration config,
     ILogger<PayController> log) : Controller
 {
     private string? UserId => User.FindFirstValue(ClaimTypes.NameIdentifier);
 
-    private enum Provider { None, Maya, PayMongo }
+    private Task<Order?> FindOwnOrderAsync(int id, CancellationToken ct) =>
+        db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
 
-    /// <summary>
-    /// Which gateway issued the stored checkout id. PayMongo ids look like "cs_xxxx"; Maya ids are GUIDs.
-    /// Detecting by shape keeps older GCash orders (which were sent to Maya) verifiable.
-    /// </summary>
-    private static Provider ProviderOf(string? checkoutId)
-    {
-        if (string.IsNullOrWhiteSpace(checkoutId)) return Provider.None;
-        if (checkoutId.StartsWith("cs_", StringComparison.Ordinal)) return Provider.PayMongo;
-        return Guid.TryParse(checkoutId, out _) ? Provider.Maya : Provider.None;
-    }
+    private static bool CanPayOnline(Order o) =>
+        o.PaymentStatus == PaymentStatus.Unpaid
+        && o.Status != OrderStatus.Cancelled
+        && o.Status != OrderStatus.Claimed;
 
-    /// <summary>Creates a gateway checkout session for the order and redirects the customer to it.</summary>
+    /// <summary>GCash opens the local simulator; Maya creates a gateway checkout session.</summary>
     [HttpGet]
     public async Task<IActionResult> Start(int id)
     {
@@ -41,51 +38,27 @@ public class PayController(
         var order = await db.Orders.FirstOrDefaultAsync(o => o.Id == id && o.UserId == UserId, ct);
         if (order is null) return NotFound();
 
-        if (order.PaymentMethod == PaymentMethod.Cash
-            || order.PaymentStatus != PaymentStatus.Unpaid
-            || order.Status == OrderStatus.Cancelled)
-        {
+        if (order.PaymentMethod == PaymentMethod.Cash || !CanPayOnline(order))
             return RedirectToAction("Details", "Order", new { id });
-        }
 
-        // GCash uses PayMongo only when PayMongo:SecretKey is configured; otherwise it falls back to the Maya sandbox checkout.
-        var usePayMongo = order.PaymentMethod == PaymentMethod.GCash
-            && !string.IsNullOrWhiteSpace(config["PayMongo:SecretKey"]);
-
-        if (usePayMongo && order.Total < PayMongoCheckoutService.MinAmount)
-        {
-            TempData["Error"] = "GCash online payment needs a total of at least \u20B120.00. You can pay at the counter instead.";
-            return RedirectToAction("Details", "Order", new { id });
-        }
+        if (order.PaymentMethod == PaymentMethod.GCash)
+            return RedirectToAction(nameof(GCash), new { id });
 
         try
         {
             var reference = $"BS{order.Id}-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
             var successUrl = Url.Action("Return", "Pay", new { id }, Request.Scheme)!;
             var cancelUrl = Url.Action("Cancel", "Pay", new { id }, Request.Scheme)!;
+            var failureUrl = Url.Action("Failed", "Pay", new { id }, Request.Scheme)!;
 
-            string checkoutId;
-            string redirectUrl;
-            string provider;
+            var session = await maya.CreateCheckoutAsync(order, reference, successUrl, failureUrl, cancelUrl, ct);
 
-            if (usePayMongo)
-            {
-                var session = await payMongo.CreateCheckoutAsync(order, reference, successUrl, cancelUrl, ct);
-                (checkoutId, redirectUrl, provider) = (session.CheckoutId, session.RedirectUrl, "PayMongo");
-            }
-            else
-            {
-                var failureUrl = Url.Action("Failed", "Pay", new { id }, Request.Scheme)!;
-                var session = await maya.CreateCheckoutAsync(order, reference, successUrl, failureUrl, cancelUrl, ct);
-                (checkoutId, redirectUrl, provider) = (session.CheckoutId, session.RedirectUrl, "Maya");
-            }
-
-            order.PaymentReference = checkoutId;   // holds the checkout id until payment is confirmed
+            order.PaymentReference = session.CheckoutId;   // holds the checkout id until payment is confirmed
             audit.Add(UserId, "PaymentCheckoutStarted",
-                $"OrderId={order.Id}; Provider={provider}; Checkout={checkoutId}");
+                $"OrderId={order.Id}; Provider=Maya; Checkout={session.CheckoutId}");
             await db.SaveChangesAsync(ct);
 
-            return Redirect(redirectUrl);
+            return Redirect(session.RedirectUrl);
         }
         catch (Exception ex)
         {
@@ -95,7 +68,80 @@ public class PayController(
         }
     }
 
-    /// <summary>The gateway redirects here after success. We verify with its API (never trust the URL alone).</summary>
+    /// <summary>Local GCash-style payment page (simulation only, no money moves).</summary>
+    [HttpGet]
+    public async Task<IActionResult> GCash(int id)
+    {
+        var order = await FindOwnOrderAsync(id, HttpContext.RequestAborted);
+        if (order is null) return NotFound();
+
+        if (order.PaymentMethod != PaymentMethod.GCash || !CanPayOnline(order))
+            return RedirectToAction("Details", "Order", new { id });
+
+        return View(order);
+    }
+
+    /// <summary>"Pay Now" on the simulator. The mobile number and MPIN are never sent to the server.</summary>
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> GCashPay(int id)
+    {
+        // Not tied to RequestAborted: once started, the payment should finish.
+        var ct = CancellationToken.None;
+
+        var order = await FindOwnOrderAsync(id, ct);
+        if (order is null) return NotFound();
+
+        if (order.PaymentMethod != PaymentMethod.GCash || !CanPayOnline(order))
+            return RedirectToAction("Details", "Order", new { id });
+
+        var reference = $"GCASH-{RandomNumberGenerator.GetHexString(8)}";
+
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            // Atomic claim: a double-click or a concurrent counter payment updates zero rows.
+            var rows = await db.Orders
+                .Where(o => o.Id == id && o.UserId == UserId
+                            && o.PaymentStatus == PaymentStatus.Unpaid
+                            && o.Status != OrderStatus.Cancelled
+                            && o.Status != OrderStatus.Claimed)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.PaymentStatus, PaymentStatus.Paid)
+                    .SetProperty(o => o.PaymentMethod, PaymentMethod.GCash)
+                    .SetProperty(o => o.PaymentReference, reference)
+                    .SetProperty(o => o.PaidAtUtc, DateTime.UtcNow), ct);
+
+            if (rows == 0)
+            {
+                await tx.RollbackAsync(ct);
+                return RedirectToAction("Details", "Order", new { id });
+            }
+
+            // Checkout already issues the single-use QR token; only create one if it is missing.
+            if (!await db.OrderQrTokens.AnyAsync(t => t.OrderId == id, ct))
+                await qr.IssueAsync(order, ct);
+
+            audit.Add(UserId, "PaymentConfirmed",
+                $"OrderId={id}; Method=GCash (Simulated); Reference={reference}; Total={order.Total:0.00}");
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        try
+        {
+            await queue.BroadcastAsync(ct);
+            await notifier.PaymentReceivedAsync(id, order.UserId, order.Total, ct);
+        }
+        catch (Exception ex)
+        {
+            // The payment is already committed, so a notification failure must not look like a failed payment.
+            log.LogWarning(ex, "Payment notification failed for order {OrderId}", id);
+        }
+
+        TempData["Success"] = "Payment received. Thank you!";
+        return RedirectToAction("Confirmation", "Order", new { id });
+    }
+
+    /// <summary>Maya redirects here after success. We verify with its API (never trust the URL alone).</summary>
     [HttpGet]
     public async Task<IActionResult> Return(int id)
     {
@@ -107,9 +153,9 @@ public class PayController(
         if (order.PaymentStatus == PaymentStatus.Paid)
             return RedirectToAction("Confirmation", "Order", new { id });
 
+        // Maya checkout ids are GUIDs.
         var checkoutId = order.PaymentReference;
-        var provider = ProviderOf(checkoutId);
-        if (provider == Provider.None)
+        if (!Guid.TryParse(checkoutId, out _))
         {
             TempData["Error"] = "No online payment was started for this order.";
             return RedirectToAction("Details", "Order", new { id });
@@ -117,33 +163,19 @@ public class PayController(
 
         try
         {
-            bool paid;
-            string? requestReference;
-            decimal? amount;
+            var payment = await maya.GetPaymentAsync(checkoutId!, ct);
 
-            if (provider == Provider.PayMongo)
-            {
-                var payment = await payMongo.GetPaymentAsync(checkoutId!, ct);
-                (paid, requestReference, amount) = (payment.Paid, payment.RequestReference, payment.Amount);
-            }
-            else
-            {
-                var payment = await maya.GetPaymentAsync(checkoutId!, ct);
-                (paid, requestReference, amount) = (payment.Paid, payment.RequestReference, payment.Amount);
-            }
+            var refOk = payment.RequestReference is not null
+                && payment.RequestReference.StartsWith($"BS{order.Id}-", StringComparison.Ordinal);
+            var amountOk = payment.Amount is null || payment.Amount.Value == Math.Round(order.Total, 2);
 
-            var refOk = requestReference is not null
-                && requestReference.StartsWith($"BS{order.Id}-", StringComparison.Ordinal);
-            var amountOk = amount is null || amount.Value == Math.Round(order.Total, 2);
-
-            if (paid && refOk && amountOk)
+            if (payment.Paid && refOk && amountOk)
             {
                 order.PaymentStatus = PaymentStatus.Paid;
                 order.PaidAtUtc = DateTime.UtcNow;
 
-                var methodLabel = provider == Provider.PayMongo ? "GCash (PayMongo Checkout)" : "Maya Checkout";
                 audit.Add(UserId, "PaymentConfirmed",
-                    $"OrderId={order.Id}; Method={methodLabel}; Total={order.Total:0.00}");
+                    $"OrderId={order.Id}; Method=Maya Checkout; Total={order.Total:0.00}");
                 await db.SaveChangesAsync(ct);
 
                 TempData["Success"] = "Payment received. Thank you!";
@@ -154,14 +186,14 @@ public class PayController(
         }
         catch (Exception ex)
         {
-            log.LogError(ex, "{Provider} verification failed for order {OrderId}", provider, id);
+            log.LogError(ex, "Maya verification failed for order {OrderId}", id);
             TempData["Error"] = "Could not verify your payment right now. Please try again or pay at the counter.";
         }
 
         return RedirectToAction("Details", "Order", new { id });
     }
 
-    /// <summary>Maya failure redirect (PayMongo has no failure URL; failed GCash attempts return via Cancel).</summary>
+    /// <summary>Maya failure redirect.</summary>
     [HttpGet]
     public IActionResult Failed(int id)
     {
@@ -169,16 +201,14 @@ public class PayController(
         return RedirectToAction("Details", "Order", new { id });
     }
 
+    /// <summary>Cancel from the GCash simulator or Maya. Leaves the order placed and unpaid.</summary>
     [HttpGet]
     public async Task<IActionResult> Cancel(int id)
     {
-        var method = await db.Orders.AsNoTracking()
-            .Where(o => o.Id == id && o.UserId == UserId)
-            .Select(o => (PaymentMethod?)o.PaymentMethod)
-            .FirstOrDefaultAsync(HttpContext.RequestAborted);
-        if (method is null) return NotFound();
+        var order = await FindOwnOrderAsync(id, HttpContext.RequestAborted);
+        if (order is null) return NotFound();
 
-        TempData["Error"] = method == PaymentMethod.GCash
+        TempData["Error"] = order.PaymentMethod == PaymentMethod.GCash
             ? "GCash payment cancelled. Your order is still placed. You can pay with GCash again or at the counter."
             : "Payment cancelled. Your order is still placed. You can pay now or at the counter.";
         return RedirectToAction("Details", "Order", new { id });

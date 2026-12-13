@@ -70,6 +70,7 @@ if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(goo
             o.SaveTokens = false;
             o.Scope.Add("email");
             o.Scope.Add("profile");
+            o.AdditionalAuthorizationParameters["prompt"] = "select_account";
             o.ClaimActions.MapJsonKey("urn:google:verified_email", "verified_email", ClaimValueTypes.Boolean);
             // Correlation cookie must survive the cross-site return from Google
             o.CorrelationCookie.SameSite = SameSiteMode.None;

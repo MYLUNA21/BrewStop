@@ -4,10 +4,12 @@ using BrewStop.Models;
 using BrewStop.Services;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 
@@ -234,7 +236,19 @@ builder.Services.AddSignalR();
 builder.Services.AddControllersWithViews(options =>          // SRS-NFR-06
     options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute()));
 
+// Behind a TLS-terminating proxy, restore the original scheme and client IP (OAuth callback URL, rate limits).
+// Loopback proxies are trusted by default; list any other proxy IP in ForwardedHeaders:KnownProxies.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    foreach (var ip in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+        if (IPAddress.TryParse(ip, out var address))
+            o.KnownProxies.Add(address);
+});
+
 var app = builder.Build();
+
+app.UseForwardedHeaders();   // must run before HSTS, HTTPS redirection, authentication and rate limiting
 
 if (!app.Environment.IsDevelopment())
 {

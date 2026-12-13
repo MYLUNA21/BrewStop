@@ -44,19 +44,23 @@ namespace BrewStop.Controllers
         IImageResolver images,
         IPickupSlotService slots) : Controller
     {
+
         public async Task<IActionResult> Index()
         {
             if (User.IsInRole(AppRoles.Admin))
                 return RedirectToAction("Dashboard", "Admin");
 
+            if (User.IsInRole(AppRoles.Barista))
+                return RedirectToAction("Index", "Barista");
+
             var isCustomer = User.Identity?.IsAuthenticated == true
                 && (User.IsInRole(AppRoles.Student) || User.IsInRole(AppRoles.Faculty));
 
-            // Guests, baristas and everyone else keep the existing public homepage.
             if (!isCustomer) return View();
 
             return View("Dashboard", await BuildDashboardAsync(HttpContext.RequestAborted));
         }
+
 
         private async Task<DashboardViewModel> BuildDashboardAsync(CancellationToken ct)
         {

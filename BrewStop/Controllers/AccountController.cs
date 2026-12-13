@@ -378,6 +378,10 @@ public class AccountController(
         if (result.Succeeded)
         {
             log.LogInformation("Login success for {UserName}", existing.UserName);
+
+            if (await users.IsInRoleAsync(existing, AppRoles.Barista))
+                return LocalRedirect("/Barista");
+
             return LocalRedirect(Url.IsLocalUrl(m.ReturnUrl) ? m.ReturnUrl! : "/");
         }
 

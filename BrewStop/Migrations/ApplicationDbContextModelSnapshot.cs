@@ -61,7 +61,7 @@ namespace BrewStop.Migrations
                             Group = "Drinks",
                             IsActive = true,
                             Name = "Extra Espresso Shot",
-                            Price = 0.75m
+                            Price = 20.00m
                         },
                         new
                         {
@@ -69,7 +69,7 @@ namespace BrewStop.Migrations
                             Group = "Drinks",
                             IsActive = true,
                             Name = "Oat Milk",
-                            Price = 0.60m
+                            Price = 20.00m
                         },
                         new
                         {
@@ -77,7 +77,7 @@ namespace BrewStop.Migrations
                             Group = "Drinks",
                             IsActive = true,
                             Name = "Whipped Cream",
-                            Price = 0.40m
+                            Price = 10.00m
                         },
                         new
                         {
@@ -85,7 +85,7 @@ namespace BrewStop.Migrations
                             Group = "Drinks",
                             IsActive = true,
                             Name = "Vanilla Syrup",
-                            Price = 0.50m
+                            Price = 10.00m
                         },
                         new
                         {
@@ -93,7 +93,7 @@ namespace BrewStop.Migrations
                             Group = "Drinks",
                             IsActive = true,
                             Name = "Caramel Drizzle",
-                            Price = 0.50m
+                            Price = 10.00m
                         },
                         new
                         {
@@ -553,7 +553,7 @@ namespace BrewStop.Migrations
                             Id = 2,
                             IsActive = true,
                             Name = "Medium",
-                            PriceDelta = 0.50m,
+                            PriceDelta = 10.00m,
                             SortOrder = 2
                         },
                         new
@@ -561,7 +561,7 @@ namespace BrewStop.Migrations
                             Id = 3,
                             IsActive = true,
                             Name = "Large",
-                            PriceDelta = 1.00m,
+                            PriceDelta = 25.00m,
                             SortOrder = 3
                         });
                 });
@@ -652,7 +652,7 @@ namespace BrewStop.Migrations
                             Description = "Espresso, steamed milk, and house caramel.",
                             ImageUrl = "",
                             Name = "Caramel Latte",
-                            Price = 50.50m
+                            Price = 95.00m
                         },
                         new
                         {
@@ -662,7 +662,7 @@ namespace BrewStop.Migrations
                             Description = "Flaky, freshly baked all-butter croissant.",
                             ImageUrl = "",
                             Name = "Butter Croissant",
-                            Price = 30.25m
+                            Price = 55.00m
                         },
                         new
                         {
@@ -672,7 +672,7 @@ namespace BrewStop.Migrations
                             Description = "Delicate choux pastry filled with smooth vanilla cream and topped with rich strawberry glaze.",
                             ImageUrl = "/images/Strawberry Eclair.png",
                             Name = "Strawberry Crème Éclair",
-                            Price = 30.95m
+                            Price = 65.00m
                         },
                         new
                         {
@@ -682,7 +682,7 @@ namespace BrewStop.Migrations
                             Description = "Flaky golden puff pastry filled with sweet honey custard and dusted with powdered sugar.",
                             ImageUrl = "",
                             Name = "Golden Honey Puff",
-                            Price = 30.25m
+                            Price = 55.00m
                         },
                         new
                         {
@@ -692,7 +692,7 @@ namespace BrewStop.Migrations
                             Description = "Buttery twisted pastry layered with dark cocoa filling and finished with chocolate drizzle.",
                             ImageUrl = "",
                             Name = "Midnight Cocoa Twist",
-                            Price = 35.75m
+                            Price = 65.00m
                         },
                         new
                         {
@@ -702,7 +702,7 @@ namespace BrewStop.Migrations
                             Description = "Crispy buttery tart shell filled with creamy custard and topped with fresh mixed berries.",
                             ImageUrl = "",
                             Name = "Roselle Berry Tart",
-                            Price = 50.50m
+                            Price = 85.00m
                         },
                         new
                         {
@@ -712,7 +712,7 @@ namespace BrewStop.Migrations
                             Description = "Golden flaky croissant filled with almond cream and topped with toasted almond slices.",
                             ImageUrl = "",
                             Name = "Celestia Almond Croissant",
-                            Price = 40.25m
+                            Price = 75.00m
                         },
                         new
                         {
@@ -722,7 +722,7 @@ namespace BrewStop.Migrations
                             Description = "Smooth espresso blended with steamed milk and sweet caramel syrup, topped with creamy foam.",
                             ImageUrl = "",
                             Name = "Caramel Cloud Latte",
-                            Price = 39.25m
+                            Price = 99.00m
                         },
                         new
                         {
@@ -732,7 +732,7 @@ namespace BrewStop.Migrations
                             Description = "Rich espresso mixed with premium chocolate and steamed milk, finished with chocolate powder.",
                             ImageUrl = "",
                             Name = "Velvet Mocha Brew",
-                            Price = 39.50m
+                            Price = 95.00m
                         },
                         new
                         {
@@ -742,7 +742,7 @@ namespace BrewStop.Migrations
                             Description = "Bold espresso layered with creamy milk and sweet vanilla syrup for a smooth finish.",
                             ImageUrl = "",
                             Name = "Vanilla Silk Macchiato",
-                            Price = 45.75m
+                            Price = 105.00m
                         },
                         new
                         {
@@ -752,7 +752,7 @@ namespace BrewStop.Migrations
                             Description = "Slow-steeped coffee served over ice with a naturally smooth flavor and refreshing finish.",
                             ImageUrl = "",
                             Name = "Midnight Cold Brew",
-                            Price = 45.95m
+                            Price = 89.00m
                         },
                         new
                         {
@@ -762,7 +762,7 @@ namespace BrewStop.Migrations
                             Description = "Freshly brewed espresso combined with steamed milk, velvety foam, and roasted hazelnut syrup.",
                             ImageUrl = "",
                             Name = "Hazelnut Dream Cappuccino",
-                            Price = 50.50m
+                            Price = 105.00m
                         });
                 });
 

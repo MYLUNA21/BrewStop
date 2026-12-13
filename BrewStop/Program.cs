@@ -53,15 +53,16 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
 
 builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
 
-var googleConfigured = GoogleAuthSettings.IsConfigured(builder.Configuration);
+var googleClientId = builder.Configuration["Authentication:Google:ClientId"];
+var googleClientSecret = builder.Configuration["Authentication:Google:ClientSecret"];
 
-if (googleConfigured)
+if (!string.IsNullOrWhiteSpace(googleClientId) && !string.IsNullOrWhiteSpace(googleClientSecret))
 {
     builder.Services.AddAuthentication()
         .AddGoogle(GoogleDefaults.AuthenticationScheme, o =>
         {
-            o.ClientId = builder.Configuration["Authentication:Google:ClientId"]!.Trim();
-            o.ClientSecret = builder.Configuration["Authentication:Google:ClientSecret"]!.Trim();
+            o.ClientId = googleClientId;
+            o.ClientSecret = googleClientSecret;
             o.SignInScheme = IdentityConstants.ExternalScheme;
             o.CallbackPath = "/signin-google";
             o.SaveTokens = false;
@@ -235,19 +236,11 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
 }
-
-if (googleConfigured)
+else if (string.IsNullOrWhiteSpace(googleClientId) || string.IsNullOrWhiteSpace(googleClientSecret))
 {
-    var id = app.Configuration["Authentication:Google:ClientId"]!.Trim();
-    app.Logger.LogInformation("Google OAuth ENABLED. ClientId starts with {Prefix}...", id[..Math.Min(12, id.Length)]);
-}
-else if (GoogleAuthSettings.IsDevMockEnabled(app.Configuration, app.Environment))
-{
-    app.Logger.LogWarning("Google OAuth not configured: the DEVELOPMENT mock is ENABLED.");
-}
-else
-{
-    app.Logger.LogWarning("Google OAuth missing or invalid: 'Continue with Google' is hidden.");
+    app.Logger.LogWarning(
+        "Google OAuth ClientId/ClientSecret not configured: 'Continue with Google' uses the DEVELOPMENT mock " +
+        "(/Account/DevMockGoogleLogin). This mock is disabled outside Development.");
 }
 
 app.UseHttpsRedirection();

@@ -28,8 +28,8 @@
     <div>
         <label asp-for="Role" class="block text-sm mb-1">I am a</label>
         <select asp-for="Role" class="@ViewData["Input"]">
-            <option value="Student">Student</option>
-            <option value="Faculty">Faculty / Staff</option>
+            <option value="Student">Student / Customer</option>
+            <option value="Faculty">Admin / Staff</option>
         </select>
         <span asp-validation-for="Role" class="text-xs text-red-400"></span>
     </div>

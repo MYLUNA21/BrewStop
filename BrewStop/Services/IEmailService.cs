@@ -10,22 +10,26 @@ public interface IEmailService
 {
     bool CanDeliver { get; }
 
-    // true = handed to SMTP (or console mode when Smtp:AllowConsoleFallback is enabled in Development); false = unconfigured or SMTP failure
+    // true = handed to SMTP, or logged to the console by the Development fallback; false = not delivered
     Task<bool> SendAsync(string to, string subject, string htmlBody);
 }
 
-// Sends via Gmail SMTP when Smtp:Email + Smtp:AppPassword are set; falls back to console only when explicitly enabled in Development.
+// Sends via SMTP (Gmail by default) when Smtp:Email + Smtp:AppPassword are set.
+// In Development, if credentials are missing OR sending fails, the email is logged to the console instead,
+// unless Smtp:AllowConsoleFallback is explicitly false. Outside Development there is never a fallback.
 public class LoggingEmailService(
     IConfiguration config,
     IHostEnvironment env,
     ILogger<LoggingEmailService> logger) : IEmailService
 {
+    private static readonly TimeSpan SendTimeout = TimeSpan.FromSeconds(15);
+
     private bool HasSmtpCredentials =>
         !string.IsNullOrWhiteSpace(config["Smtp:Email"]) &&
         !string.IsNullOrWhiteSpace(config["Smtp:AppPassword"]);
 
     private bool ConsoleFallbackAllowed =>
-        env.IsDevelopment() && config.GetValue<bool>("Smtp:AllowConsoleFallback");
+        env.IsDevelopment() && config.GetValue("Smtp:AllowConsoleFallback", true);
 
     public bool CanDeliver => HasSmtpCredentials || ConsoleFallbackAllowed;
 
@@ -38,7 +42,7 @@ public class LoggingEmailService(
         {
             if (ConsoleFallbackAllowed)
             {
-                logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; logging email to {To} (Smtp:AllowConsoleFallback=true)", to);
+                logger.LogWarning("Smtp:Email / Smtp:AppPassword not configured; logging email to {To} (Development console fallback)", to);
                 LogToConsole(to, subject, htmlBody);
                 return true;
             }
@@ -47,15 +51,19 @@ public class LoggingEmailService(
             return false;
         }
 
+        // System.Net.Mail supports STARTTLS (port 587) only, not implicit SSL (port 465).
+        var host = config["Smtp:Host"];
+        if (string.IsNullOrWhiteSpace(host)) host = "smtp.gmail.com";
+        var port = config.GetValue("Smtp:Port", 587);
+
         try
         {
-            using var client = new SmtpClient("smtp.gmail.com", 587)
+            using var client = new SmtpClient(host.Trim(), port)
             {
                 EnableSsl = true,
                 DeliveryMethod = SmtpDeliveryMethod.Network,
                 UseDefaultCredentials = false,
-                Credentials = new NetworkCredential(from, password),
-                Timeout = 15000
+                Credentials = new NetworkCredential(from, password)
             };
 
             using var message = new MailMessage
@@ -75,8 +83,10 @@ public class LoggingEmailService(
             message.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(
                 htmlBody, Encoding.UTF8, MediaTypeNames.Text.Html));
 
-            await client.SendMailAsync(message);
-            logger.LogInformation("Email accepted by smtp.gmail.com for {To}: {Subject}", to, subject);
+            // SmtpClient.Timeout is ignored by async sends, so enforce the limit here.
+            using var timeout = new CancellationTokenSource(SendTimeout);
+            await client.SendMailAsync(message, timeout.Token).WaitAsync(timeout.Token);
+            logger.LogInformation("Email accepted by {Host} for {To}: {Subject}", host, to, subject);
             return true;
         }
         catch (SmtpFailedRecipientException ex)
@@ -93,10 +103,14 @@ public class LoggingEmailService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Unexpected email failure sending to {To}: {Subject}", to, subject);
+            logger.LogError(ex, "Email failure or timeout sending to {To}: {Subject}", to, subject);
         }
 
-        return false;
+        if (!ConsoleFallbackAllowed) return false;
+
+        logger.LogWarning("SMTP send failed; logging email to {To} instead (Development console fallback)", to);
+        LogToConsole(to, subject, htmlBody);
+        return true;
     }
 
     private static string ToPlainText(string html)
@@ -110,10 +124,13 @@ public class LoggingEmailService(
 
     private void LogToConsole(string to, string subject, string htmlBody)
     {
+        var code = Regex.Match(htmlBody, @">\s*(\d{6})\s*<");
         var match = Regex.Match(htmlBody, "href=\"([^\"]+)\"");
         var detail = match.Success
             ? "LINK: " + WebUtility.HtmlDecode(match.Groups[1].Value)
             : "BODY: " + WebUtility.HtmlDecode(Regex.Replace(htmlBody, "<[^>]+>", " ")).Trim();
+
+        if (code.Success) detail = "CODE: " + code.Groups[1].Value + "\n" + detail;
 
         logger.LogWarning("\n===== EMAIL to {To} =====\nSubject: {Subject}\n{Detail}\n=========================",
             to, subject, detail);
